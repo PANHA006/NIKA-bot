@@ -1,0 +1,23 @@
+FROM node:22-alpine
+
+# ដំឡើង OpenSSL សម្រាប់ដំណើរការ Prisma Client
+RUN apk add --no-cache openssl
+
+WORKDIR /app
+
+# ចម្លង package.json និង schema មុនគេ ដើម្បីទាញយកប្រយោជន៍ពី Docker Layer Caching
+COPY package*.json ./
+COPY prisma ./prisma/
+
+# ដំឡើង dependencies និង generate Prisma Client
+RUN npm install
+RUN npx prisma generate
+
+# ចម្លង Source Code ទាំងអស់
+COPY . .
+
+# កំណត់បរិស្ថាន Production
+ENV NODE_ENV=production
+
+# ដំណើរការ prisma db push (បង្កើត Table ស្វ័យប្រវត្ត) រួច Launch Bot
+CMD ["sh", "-c", "npx prisma db push && node src/index.js"]

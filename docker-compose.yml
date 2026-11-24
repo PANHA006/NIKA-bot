@@ -1,0 +1,35 @@
+services:
+  # ១. PostgreSQL Database Service
+  postgres:
+    image: postgres:16-alpine
+    container_name: nika_bot_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: telegram_bot_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d telegram_bot_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ២. Telegram Bot Service
+  bot:
+    build: .
+    container_name: nika_telegram_bot
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN}
+      DATABASE_URL: postgresql://postgres:postgrespassword@postgres:5432/telegram_bot_db?schema=public
+
+volumes:
+  postgres_data:
+    driver: local
