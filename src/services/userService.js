@@ -11,8 +11,8 @@ export const findOrCreateUser = async (from) => {
   }
 
   const telegramId = from.id.toString();
-  const firstName = from.first_name || '';
-  const lastName = from.last_name || null;
+  // បញ្ចូល first_name និង last_name ទៅជា name តែមួយ
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ').trim() || 'Telegram User';
   const username = from.username || null;
 
   try {
@@ -21,13 +21,12 @@ export const findOrCreateUser = async (from) => {
     });
 
     if (existingUser) {
-      // ធ្វើបច្ចុប្បន្នភាពម៉ោងសកម្មភាពចុងក្រោយ (last_active)
+      // ធ្វើបច្ចុប្បន្នភាពម៉ោងសកម្មភាពចុងក្រោយ និងព័ត៌មាន Profile ថ្មីៗ
       const updatedUser = await prisma.user.update({
         where: { telegramId },
         data: {
-          firstName,
-          lastName,
-          username,
+          name: name || existingUser.name,
+          username: username !== null ? username : existingUser.username,
           lastActive: new Date(),
         },
       });
@@ -38,13 +37,12 @@ export const findOrCreateUser = async (from) => {
     const newUser = await prisma.user.create({
       data: {
         telegramId,
-        firstName,
-        lastName,
+        name,
         username,
       },
     });
 
-    console.log(`🎉 បានរក្សាទុក User ថ្មីក្នុង Database: ${firstName} (@${username || 'N/A'}) [ID: ${telegramId}]`);
+    console.log(`🎉 បានរក្សាទុក User ថ្មីក្នុង Database: ${name} (@${username || 'N/A'}) [ID: ${telegramId}]`);
     return { user: newUser, isNew: true };
   } catch (error) {
     console.error('❌ មានបញ្ហាក្នុងការរក្សាទុកទិន្នន័យ User ទៅកាន់ Database:', error.message);

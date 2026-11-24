@@ -10,12 +10,22 @@ datasource db {
 model User {
   id         Int      @id @default(autoincrement())
   telegramId String   @unique @map("telegram_id")
-  firstName  String   @map("first_name")
-  lastName   String?  @map("last_name")
+  name       String   @map("name")
   username   String?  @map("username")
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
   lastActive DateTime @default(now()) @map("last_active")
 
   @@map("users")
+}
+
+model VideoThumbnail {
+  id             Int      @id @default(autoincrement())
+  videoTitle     String   @map("video_title")
+  videoThumbnail String   @map("video_thumbnail")
+  description    String?  @map("description")
+  createdAt      DateTime @default(now()) @map("create_at")
+  updatedAt      DateTime @updatedAt @map("update_at")
+
+  @@map("video_thumbnail")
 }
