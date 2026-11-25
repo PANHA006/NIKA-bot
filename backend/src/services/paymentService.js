@@ -1,11 +1,15 @@
 import { prisma } from '../database/prisma.js';
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
+const GATEWAY_ACCOUNT_ID = process.env.GATEWAY_ACCOUNT_ID || 'lorn_davit@bkrt';
+const GATEWAY_MERCHANT_NAME = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
+const GATEWAY_STORE_LABEL = process.env.GATEWAY_STORE_LABEL || 'NIKA Telegram Bot';
 
 /**
- * បង្កើតវិក្កយបត្របង់ប្រាក់ និងទាញយក KHQR ពី Payment Gateway
+ * បង្កើតវិក្កយបត្របង់ប្រាក់ និងទាញយក KHQR ពី Gateway API (lorndavid.online)
+ * Endpoint: POST /api/v1/khqr/generate
  * @param {object} params - { userId, planType, amount }
- * @returns {Promise<{ success: boolean, payment: object, qrImage: string, qrString: string, error?: string }>}
+ * @returns {Promise<{ success: boolean, payment: object, qrImage: string, qrString: string, deeplink?: string, md5?: string, error?: string }>}
  */
 export const createPaymentInvoice = async ({ userId, planType, amount }) => {
   try {
@@ -28,51 +32,56 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
 
     let qrImage = null;
     let qrString = null;
-    let transactionRef = null;
+    let md5 = null;
+    let deeplink = null;
 
-    // ២. ហៅ Payment Gateway API (https://lorndavid.online/)
+    // ២. ហៅ Payment Gateway API ផ្លូវការ (/api/v1/khqr/generate)
     try {
-      const response = await fetch(`${GATEWAY_BASE_URL}/api/payment/create`, {
+      console.log(`🔄 កំពុងបង្កើត KHQR តាមរយៈ Gateway API (${orderId}, $${amount})...`);
+      const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
         body: JSON.stringify({
-          order_id: orderId,
-          amount,
+          accountId: GATEWAY_ACCOUNT_ID,
+          merchantName: GATEWAY_MERCHANT_NAME,
+          amount: parseFloat(amount),
           currency: 'USD',
-          description: `Subscription ${planName} for User ID ${userId}`,
-          return_url: `${process.env.BACKEND_URL || 'http://localhost:5000'}/api/payment/callback`,
+          billNumber: orderId,
+          storeLabel: GATEWAY_STORE_LABEL,
         }),
       });
 
       if (response.ok) {
         const data = await response.json();
-        qrImage = data.qr_image || data.qrImage || data.data?.qr_image || null;
-        qrString = data.qr_string || data.qrString || data.data?.qr_string || null;
-        transactionRef = data.transaction_ref || data.transactionRef || data.id || null;
+        md5 = data.md5;
+        qrImage = data.qrImage || data.qrDataUrl;
+        qrString = data.qrString || data.qr;
+        deeplink = data.deeplink;
+        console.log(`✅ Gateway KHQR បង្កើតជោគជ័យ! MD5: ${md5}, Deeplink: ${deeplink ? 'មាន' : 'គ្មាន'}`);
       } else {
-        console.warn(`⚠️ Gateway API returned HTTP ${response.status}. Using fallback dynamic QR format.`);
+        console.warn(`⚠️ Gateway API returned HTTP ${response.status}`);
       }
     } catch (apiErr) {
-      console.warn('⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ (Falling back to dynamic KHQR payload):', apiErr.message);
+      console.warn('⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ:', apiErr.message);
     }
 
-    // ក្នុងករណី API Gateway មិនទាន់ត្រឡប់រូប QR (Fallback QR code generator តាម Google Chart API)
+    // ក្នុងករណី API ជួបបញ្ហាជាយថាហេតុ (Fallback QR)
     if (!qrImage) {
       const fallbackPayload = `KHQR:LORNDAVID:ORDER:${orderId}:AMOUNT:${amount.toFixed(2)}:USD`;
       qrString = fallbackPayload;
-      qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(fallbackPayload)}`;
+      qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(fallbackPayload)}`;
     }
 
-    // ធ្វើបច្ចុប្បន្នភាពទិន្នន័យ QR ក្នុង Database
+    // ធ្វើបច្ចុប្បន្នភាពទិន្នន័យ MD5 និង QR ក្នុង Database
     const updatedPayment = await prisma.payment.update({
       where: { id: payment.id },
       data: {
         qrString,
-        qrImage,
-        transactionRef,
+        qrImage: qrImage?.startsWith('data:image') ? 'BASE64_IMAGE' : qrImage, // កុំ save Base64 វែងពេកចូល DB
+        transactionRef: md5 || `TXN-${orderId}`,
       },
     });
 
@@ -84,6 +93,8 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
       planType,
       qrImage,
       qrString,
+      md5,
+      deeplink,
     };
   } catch (error) {
     console.error('❌ Error creating payment invoice:', error);
@@ -92,9 +103,10 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
 };
 
 /**
- * ពិនិត្យមើលស្ថានភាពការទូទាត់ប្រាក់ពី Gateway API (Check Status)
+ * ពិនិត្យមើលស្ថានភាពការទូទាត់ប្រាក់ពី Gateway API (Poll Settlement State)
+ * Endpoint: GET /api/v1/check/:md5
  * @param {string} orderId
- * @returns {Promise<{ success: boolean, paid: boolean, status: string, data?: object }>}
+ * @returns {Promise<{ success: boolean, paid: boolean, status: string, transactionRef?: string, payment?: object, error?: string }>}
  */
 export const checkGatewayPaymentStatus = async (orderId) => {
   try {
@@ -111,27 +123,28 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       return { success: true, paid: true, status: 'SUCCESS', payment };
     }
 
-    // ហៅពិនិត្យលើ Gateway API
     let isPaid = false;
-    let transactionRef = payment.transactionRef;
+    const md5 = payment.transactionRef;
 
-    try {
-      const response = await fetch(`${GATEWAY_BASE_URL}/api/payment/check`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify({ order_id: orderId }),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        isPaid = data.paid === true || data.status === 'SUCCESS' || data.status === 'PAID';
-        if (data.transaction_ref) transactionRef = data.transaction_ref;
+    // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
+    if (md5 && !md5.startsWith('TXN-')) {
+      try {
+        console.log(`🔍 កំពុងផ្ទៀងផ្ទាត់លើ NBC Ledger តាមរយៈ Gateway (/api/v1/check/${md5})...`);
+        const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`);
+        
+        if (response.ok) {
+          const status = await response.json();
+          // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
+          if (status.responseCode === 0) {
+            isPaid = true;
+            console.log(`🎉 ការទូទាត់ត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យលើ NBC Ledger! MD5: ${md5}`);
+          } else {
+            console.log(`⏳ ស្ថានភាពបង់ប្រាក់៖ ${status.responseMessage || 'រង់ចាំផ្ទេរប្រាក់'}`);
+          }
+        }
+      } catch (err) {
+        console.warn('⚠️ មិនអាច Check Gateway API បានទេ:', err.message);
       }
-    } catch (err) {
-      console.warn('⚠️ មិនអាច Check Gateway API បានទេ:', err.message);
     }
 
     return {
@@ -139,7 +152,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       paid: isPaid,
       status: isPaid ? 'SUCCESS' : payment.status,
       payment,
-      transactionRef,
+      transactionRef: md5,
     };
   } catch (error) {
     console.error('❌ Error checking payment status:', error);
@@ -165,13 +178,11 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
     }
 
     const now = new Date();
-    // គណនាថ្ងៃផុតកំណត់ (LIFETIME = null, MONTHLY = +30 ថ្ងៃ)
     let expireDate = null;
     if (payment.planType === 'MONTHLY') {
       expireDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     }
 
-    // Update payment record
     const updatedPayment = await prisma.payment.update({
       where: { id: payment.id },
       data: {
@@ -181,7 +192,6 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
       },
     });
 
-    // បង្កើត ឬកែប្រែ Subscription របស់ User
     const existingSubscription = await prisma.subscription.findFirst({
       where: {
         userId: payment.userId,
@@ -191,7 +201,6 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
 
     let subscription;
     if (existingSubscription) {
-      // ប្រសិនបើជា LIFETIME Update ឱ្យក្លាយជា LIFETIME ភ្លាម
       if (payment.planType === 'LIFETIME') {
         subscription = await prisma.subscription.update({
           where: { id: existingSubscription.id },
@@ -202,7 +211,6 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
           },
         });
       } else {
-        // បើបន្តប្រចាំខែ (Extend expireDate ថែម 30 ថ្ងៃពីថ្ងៃផុតកំណត់ចាស់ ឬពីឥឡូវ)
         const baseDate = existingSubscription.expireDate && existingSubscription.expireDate > now
           ? existingSubscription.expireDate
           : now;
@@ -238,7 +246,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
 
 /**
  * ពិនិត្យមើលថាតើ User មាន Subscription សកម្ម (Active) ឬអត់
- * @param {string} telegramId
+ * @param {string|number} telegramId
  * @returns {Promise<{ hasAccess: boolean, planType?: string, expireDate?: Date }>}
  */
 export const checkUserActiveSubscription = async (telegramId) => {
@@ -261,17 +269,14 @@ export const checkUserActiveSubscription = async (telegramId) => {
     const sub = user.subscriptions[0];
     const now = new Date();
 
-    // បើជា LIFETIME គឺមានសិទ្ធិជានិច្ច
     if (sub.planType === 'LIFETIME') {
       return { hasAccess: true, planType: 'LIFETIME', expireDate: null };
     }
 
-    // បើជា MONTHLY ពិនិត្យកាលបរិច្ឆេទផុតកំណត់
     if (sub.expireDate && sub.expireDate > now) {
       return { hasAccess: true, planType: 'MONTHLY', expireDate: sub.expireDate };
     }
 
-    // បើផុតកំណត់ហើយ Update status ទៅជា EXPIRED
     await prisma.subscription.update({
       where: { id: sub.id },
       data: { status: 'EXPIRED' },

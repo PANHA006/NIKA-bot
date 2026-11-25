@@ -10,7 +10,7 @@ import { sendInviteLinkToUser } from '../../services/channelService.js';
 
 /**
  * Handle /payment command & view plans
- * បង្ហាញព័ត៌មានកញ្ចប់សេវាកម្មទាំង ២ ជាមួយរចនាបថ Blockquote និង Emojis ដូចក្នុងរូបភាព
+ * បង្ហាញព័ត៌មានកញ្ចប់សេវាកម្មទាំង ២ ជាមួយរចនាបថ Blockquote និង Emojis
  */
 export const paymentCommandHandler = async (ctx) => {
   const paymentMessage =
@@ -44,7 +44,7 @@ export const paymentCommandHandler = async (ctx) => {
 };
 
 /**
- * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR ដោយស្វ័យប្រវត្តិ
+ * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR ដោយស្វ័យប្រវត្តិតាម Gateway API
  */
 export const selectPlanHandler = async (ctx) => {
   await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR...');
@@ -59,6 +59,7 @@ export const selectPlanHandler = async (ctx) => {
     return ctx.reply('❌ មានបញ្ហាក្នុងការទាញយកគណនីរបស់អ្នក។ សូមចុច /start ម្តងទៀត។');
   }
 
+  // ហៅ API Gateway (/api/v1/khqr/generate)
   const invoiceResult = await createPaymentInvoice({
     userId: user.id,
     planType,
@@ -79,26 +80,40 @@ export const selectPlanHandler = async (ctx) => {
     `</blockquote>\n\n` +
     `<blockquote>` +
     `📱 <b>របៀបទូទាត់ប្រាក់:</b>\n` +
-    `1️⃣ ថតអេក្រង់ (Screenshot) ឬ Save រូបភាព QR នេះ\n` +
-    `2️⃣ បើក App ធនាគាររបស់អ្នក រួចស្កេនបង់ប្រាក់ $${amount.toFixed(2)}\n` +
+    `1️⃣ ចុចប៊ូតុង "📲 បើក App ធនាគារ" ឬថត Screen រូប QR នេះ\n` +
+    `2️⃣ បង់ប្រាក់ចំនួន $${amount.toFixed(2)} ឱ្យបានត្រឹមត្រូវ\n` +
     `3️⃣ បង់រួចរាល់ ចុចប៊ូតុង "🔄 ពិនិត្យការទូទាត់" ខាងក្រោម!` +
     `</blockquote>\n\n` +
     `✅ <b>ចុចប៊ូតុងខាងក្រោមក្រោយពេលផ្ទេររួច៖</b>`;
 
-  const keyboard = Markup.inlineKeyboard([
-    [Markup.button.callback('🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់ (Check Payment)', `verify_pay:${invoiceResult.orderId}`)],
-    [Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans')],
-  ]);
+  // រៀបចំប៊ូតុង Action
+  const keyboardRows = [];
+  if (invoiceResult.deeplink) {
+    keyboardRows.push([Markup.button.url('📲 បើក App ធនាគារ (Bakong Deeplink)', invoiceResult.deeplink)]);
+  }
+  keyboardRows.push([Markup.button.callback('🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់ (Check Payment)', `verify_pay:${invoiceResult.orderId}`)]);
+  keyboardRows.push([Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans')]);
+
+  const keyboard = Markup.inlineKeyboard(keyboardRows);
 
   try {
-    await ctx.replyWithPhoto(invoiceResult.qrImage, {
+    let photoPayload;
+    if (invoiceResult.qrImage?.startsWith('data:image')) {
+      const base64Data = invoiceResult.qrImage.replace(/^data:image\/\w+;base64,/, '');
+      photoPayload = { source: Buffer.from(base64Data, 'base64') };
+    } else {
+      photoPayload = invoiceResult.qrImage;
+    }
+
+    await ctx.replyWithPhoto(photoPayload, {
       caption,
       parse_mode: 'HTML',
       ...keyboard,
     });
   } catch (err) {
+    console.error('Error replying with QR photo:', err);
     await ctx.reply(
-      caption + `\n\n<a href="${invoiceResult.qrImage}">🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន</a>`,
+      caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
       {
         parse_mode: 'HTML',
         ...keyboard,
@@ -108,7 +123,7 @@ export const selectPlanHandler = async (ctx) => {
 };
 
 /**
- * Handle ការចុចប៊ូតុងពិនិត្យការទូទាត់ (Verify Payment)
+ * Handle ការចុចប៊ូតុងពិនិត្យការទូទាត់ (Verify Payment តាម /api/v1/check/:md5)
  */
 export const verifyPaymentButtonHandler = async (ctx) => {
   const callbackData = ctx.callbackQuery?.data || '';
@@ -119,7 +134,7 @@ export const verifyPaymentButtonHandler = async (ctx) => {
     return;
   }
 
-  await ctx.answerCbQuery('🔄 កំពុងផ្ទៀងផ្ទាត់ជាមួយធនាគារ...');
+  await ctx.answerCbQuery('🔄 កំពុងផ្ទៀងផ្ទាត់ជាមួយធនាគារជាតិ NBC...');
 
   const checkResult = await checkGatewayPaymentStatus(orderId);
 
@@ -138,7 +153,7 @@ export const verifyPaymentButtonHandler = async (ctx) => {
       `⏳ <b>ប្រព័ន្ធមិនទាន់ទទួលបានការទូទាត់នៅឡើយទេ!</b>\n\n` +
       `<blockquote>` +
       `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${orderId}</code>\n` +
-      `⚡ <b>ស្ថានភាព:</b> ⏳ PENDING (កំពុងរង់ចាំលុយចូល)` +
+      `⚡ <b>ស្ថានភាព:</b> ⏳ PENDING (កំពុងរង់ចាំការផ្ទេរប្រាក់)` +
       `</blockquote>\n\n` +
       `👉 សូមប្រាកដថាអ្នកបានផ្ទេរប្រាក់ជោគជ័យតាម App ធនាគាររួចហើយ។\n` +
       `👉 ប្រសិនបើអ្នកទើបតែផ្ទេររួច សូមរង់ចាំ ៥-១០ វិនាទី រួចចុចពិនិត្យម្ដងទៀត។`,
