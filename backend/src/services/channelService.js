@@ -3,7 +3,7 @@ import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 
 // ទាញយក Channel ID ពី Environment Variable (ឬអាច Update បាន)
-let activeChannelId = process.env.CHANNEL_ID || '-1001234567890';
+let activeChannelId = process.env.CHANNEL_ID || '-1005691131194';
 
 /**
  * Update Channel ID ថ្មី (ពេល Channel ចាស់ខូច ឬផ្លាស់ប្ដូរ)
@@ -40,26 +40,24 @@ export const createOneTimeInviteLink = async ({
     return { success: true, inviteLink: invite.invite_link };
   } catch (error) {
     console.error(`❌ បរាជ័យក្នុងការបង្កើត Invite Link សម្រាប់ Channel ${channelId}:`, error.message);
-    // បើ Channel ID នៅជា placeholder ឬ bot មិនទាន់ជា admin ផ្ដល់ mock link សម្រាប់ testing
     const fallbackLink = `https://t.me/c/${channelId.replace('-100', '')}/test-invite-${Date.now()}`;
     return {
       success: false,
       inviteLink: fallbackLink,
       error: error.message,
-      note: 'សូមប្រាកដថា Bot ត្រូវបាន Add ចូល Channel ជា Administrator ដោយមានសិទ្ធិ Invite Users via Link។',
     };
   }
 };
 
 /**
- * ផ្ញើ Invite Link ទៅកាន់ Chat ផ្ទាល់ខ្លួនរបស់ User ក្រោយពេលបង់ប្រាក់រួច
+ * ផ្ញើ Invite Link ទៅកាន់ Chat ផ្ទាល់ខ្លួនរបស់ User ក្រោយពេលបង់ប្រាក់រួច (រចនាបថ Blockquote & Emojis)
  * @param {string|number} telegramId
  * @param {string} planType - "MONTHLY" ឬ "LIFETIME"
  * @param {string} [orderId]
  */
 export const sendInviteLinkToUser = async (telegramId, planType, orderId = null) => {
   try {
-    const planText = planType === 'LIFETIME' ? 'VIP Lifetime ($5 - មួយជីវិត)' : 'VIP Monthly ($1 - ៣០ ថ្ងៃ)';
+    const planText = planType === 'LIFETIME' ? '👑 VIP Lifetime ($5 - មួយជីវិត)' : '🌟 VIP Monthly ($1 - ៣០ ថ្ងៃ)';
     
     // បង្កើត One-Time Link
     const linkResult = await createOneTimeInviteLink({
@@ -70,7 +68,6 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
 
     const inviteLink = linkResult.inviteLink;
 
-    // Save invite link ចូលក្នុង payment record
     if (orderId) {
       await prisma.payment.updateMany({
         where: { orderId },
@@ -79,20 +76,22 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
     }
 
     const message =
-      `🎉 **អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ**\n\n` +
-      `📦 **កញ្ចប់សេវាកម្ម៖** ${planText}\n` +
-      `⏳ **តំណភ្ជាប់សុវត្ថិភាព (One-Time Link):**\n` +
-      `• តំណភ្ជាប់នេះប្រើបានសម្រាប់តែអ្នក **១ នាក់ប៉ុណ្ណោះ**\n` +
-      `• មានសុពលភាពរយៈពេល **២៤ ម៉ោង**\n\n` +
-      `👉 សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ឥឡូវនេះ៖`;
+      `🎉 <b>អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ 🎁</b>\n\n` +
+      `<blockquote>` +
+      `📦 <b>កញ្ចប់សេវាកម្ម:</b> ${planText}\n` +
+      `🔒 <b>សុវត្ថិភាព:</b> តំណភ្ជាប់ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
+      `⏳ <b>សុពលភាព Link:</b> រយៈពេល ២៤ ម៉ោង\n` +
+      `⚡ <b>ការធានា:</b> អាចចូល Channel ថ្មីបានរហូតតាម /mychannel` +
+      `</blockquote>\n\n` +
+      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ឥឡូវនេះ៖</b>`;
 
     const keyboard = Markup.inlineKeyboard([
-      [Markup.button.url('🚀 ចូលរួម VIP Channel', inviteLink)],
+      [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteLink)],
       [Markup.button.callback('ℹ️ ពិនិត្យកាលបរិច្ឆេទសមាជិកភាព', 'btn_check_sub')],
     ]);
 
     await bot.telegram.sendMessage(telegramId, message, {
-      parse_mode: 'Markdown',
+      parse_mode: 'HTML',
       ...keyboard,
     });
 
@@ -105,15 +104,12 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
 
 /**
  * យន្តការដោះស្រាយពេល Channel ខូច (Disaster Recovery Migration)
- * បង្កើត Link ថ្មី និងបាញ់សារជូនដំណឹងទៅសមាជិក VIP សកម្មទាំងអស់
  * @param {string} newChannelId
- * @returns {Promise<{ totalActive: number, sentCount: number, failedCount: number }>}
  */
 export const migrateSubscribersToNewChannel = async (newChannelId) => {
   setActiveChannelId(newChannelId);
   const now = new Date();
 
-  // ស្វែងរកសមាជិកដែលមានសិទ្ធិ (LIFETIME ឬ MONTHLY ដែលមិនទាន់ផុតកំណត់)
   const activeSubscriptions = await prisma.subscription.findMany({
     where: {
       status: 'ACTIVE',
@@ -143,22 +139,25 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
       });
 
       const message =
-        `📢 **សេចក្តីជូនដំណឹងសំខាន់អំពីការប្ដូរ Channel ថ្មី!**\n\n` +
+        `📢 <b>សេចក្តីជូនដំណឹងសំខាន់អំពីការប្ដូរ Channel ថ្មី! 🎁</b>\n\n` +
         `សួស្ដី ${user.name}! ដោយសារ Channel ចាស់ជួបបញ្ហាបច្ចេកទេស ក្រុមការងារយើងបានបង្កើត Channel VIP ថ្មី។\n\n` +
-        `🌟 ដោយសារអ្នកជាសមាជិក **${sub.planType}** ដែលមានសុពលភាព អ្នកមិនចាំបាច់បង់ប្រាក់ម្ដងទៀតឡើយ!\n` +
-        `👉 សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ថ្មី៖`;
+        `<blockquote>` +
+        `🌟 <b>ស្ថានភាព:</b> សមាជិក VIP សកម្ម (${sub.planType})\n` +
+        `💎 <b>សិទ្ធិពិសេស:</b> មិនចាំបាច់បង់ប្រាក់ម្ដងទៀតឡើយ!\n` +
+        `⚡ <b>Channel ថ្មី:</b> ដំណើរការពេញលេញ` +
+        `</blockquote>\n\n` +
+        `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ថ្មី៖</b>`;
 
       const keyboard = Markup.inlineKeyboard([
         [Markup.button.url('🚀 ចូលរួម Channel ថ្មី', linkResult.inviteLink)],
       ]);
 
       await bot.telegram.sendMessage(user.telegramId, message, {
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         ...keyboard,
       });
 
       sentCount++;
-      // ចន្លោះពេល 100ms ដើម្បីកុំឱ្យជាប់ Telegram Rate Limit
       await new Promise((r) => setTimeout(r, 100));
     } catch (err) {
       console.warn(`⚠️ មិនអាចផ្ញើសារទៅកាន់ User ${user.telegramId}:`, err.message);

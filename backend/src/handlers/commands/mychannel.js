@@ -14,18 +14,22 @@ export const myChannelCommandHandler = async (ctx) => {
 
   if (!subStatus.hasAccess) {
     const message =
-      `⚠️ **សួស្ដី ${firstName}!**\n\n` +
+      `⚠️ <b>សួស្ដី ${firstName}!</b>\n\n` +
       `អ្នកមិនទាន់មានសមាជិកភាព VIP សកម្មនៅឡើយទេ (ឬកញ្ចប់របស់អ្នកបានផុតកំណត់)។\n\n` +
-      `🌟 **កញ្ចប់សេវាកម្មដែលមាន៖**\n` +
-      `• 1️⃣ **VIP Monthly:** $1.00 / ខែ\n` +
-      `• 2️⃣ **VIP Lifetime:** $5.00 មួយជីវិត\n\n` +
-      `👉 សូមចុចប៊ូតុងខាងក្រោមដើម្បីជាវកញ្ចប់ VIP៖`;
+      `<blockquote>` +
+      `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly ($1 / ខែ)\n` +
+      `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime ($5 មួយជីវិត)` +
+      `</blockquote>\n\n` +
+      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីជាវកញ្ចប់ VIP៖</b>`;
 
     const keyboard = Markup.inlineKeyboard([
-      [Markup.button.callback('💳 ជាវកញ្ចប់ VIP ឥឡូវនេះ', 'btn_view_plans')],
+      [Markup.button.callback('🛒 ជាវកញ្ចប់ VIP ឥឡូវនេះ', 'btn_view_plans')],
     ]);
 
-    return ctx.replyWithMarkdown(message, keyboard);
+    return ctx.reply(message, {
+      parse_mode: 'HTML',
+      ...keyboard,
+    });
   }
 
   // ប្រសិនបើមានសិទ្ធិ បង្កើត One-Time Invite Link ថ្មី
@@ -40,17 +44,21 @@ export const myChannelCommandHandler = async (ctx) => {
     : `🌟 VIP Monthly (ផុតកំណត់៖ ${subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A'})`;
 
   const successMessage =
-    `🎉 **សួស្ដី ${firstName}!**\n\n` +
-    `អ្នកជាសមាជិក៖ **${planText}**\n\n` +
-    `🔗 **នេះជា One-Time Invite Link ថ្មីរបស់អ្នក៖**\n` +
-    `• តំណភ្ជាប់នេះប្រើបានសម្រាប់តែអ្នក **១ នាក់ប៉ុណ្ណោះ**\n` +
-    `• មានសុពលភាពរយៈពេល **២៤ ម៉ោង**\n` +
-    `• ប្រសិនបើ Channel ចាស់ជួបបញ្ហា លីងនេះនឹងនាំអ្នកចូល Channel ថ្មីដោយស្វ័យប្រវត្តិ។\n\n` +
-    `👉 សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូល Channel៖`;
+    `🎉 <b>សួស្ដី ${firstName}! សូមស្វាគមន៍មកកាន់ Channel VIP 🎁</b>\n\n` +
+    `<blockquote>` +
+    `👑 <b>ស្ថានភាព:</b> ${planText}\n` +
+    `🔒 <b>សុវត្ថិភាព:</b> ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
+    `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
+    `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិតាម Database` +
+    `</blockquote>\n\n` +
+    `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
 
   const keyboard = Markup.inlineKeyboard([
     [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', linkResult.inviteLink)],
   ]);
 
-  await ctx.replyWithMarkdown(successMessage, keyboard);
+  await ctx.reply(successMessage, {
+    parse_mode: 'HTML',
+    ...keyboard,
+  });
 };
