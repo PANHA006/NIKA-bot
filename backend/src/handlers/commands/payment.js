@@ -7,6 +7,7 @@ import {
   activateSubscription,
 } from '../../services/paymentService.js';
 import { sendInviteLinkToUser } from '../../services/channelService.js';
+import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
 
 /**
  * Handle /payment command & view plans
@@ -44,10 +45,10 @@ export const paymentCommandHandler = async (ctx) => {
 };
 
 /**
- * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR ដោយស្វ័យប្រវត្តិតាម Gateway API
+ * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR Card ស្អាតកម្រិតស្តង់ដារជាតិ (ដូចក្នុង Web & Pic 2)
  */
 export const selectPlanHandler = async (ctx) => {
-  await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR...');
+  await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR Card...');
 
   const callbackData = ctx.callbackQuery?.data || '';
   const planType = callbackData.split(':')[1] || 'MONTHLY';
@@ -80,7 +81,7 @@ export const selectPlanHandler = async (ctx) => {
     `</blockquote>\n\n` +
     `<blockquote>` +
     `📱 <b>របៀបទូទាត់ប្រាក់:</b>\n` +
-    `1️⃣ ចុចប៊ូតុង "📲 បើក App ធនាគារ" ឬថត Screen រូប QR នេះ\n` +
+    `1️⃣ ចុចប៊ូតុង "📲 បើក App ធនាគារ" ឬថត Screen រូប QR Card នេះ\n` +
     `2️⃣ បង់ប្រាក់ចំនួន $${amount.toFixed(2)} ឱ្យបានត្រឹមត្រូវ\n` +
     `3️⃣ បង់រួចរាល់ ចុចប៊ូតុង "🔄 ពិនិត្យការទូទាត់" ខាងក្រោម!` +
     `</blockquote>\n\n` +
@@ -97,21 +98,23 @@ export const selectPlanHandler = async (ctx) => {
   const keyboard = Markup.inlineKeyboard(keyboardRows);
 
   try {
-    let photoPayload;
-    if (invoiceResult.qrImage?.startsWith('data:image')) {
-      const base64Data = invoiceResult.qrImage.replace(/^data:image\/\w+;base64,/, '');
-      photoPayload = { source: Buffer.from(base64Data, 'base64') };
-    } else {
-      photoPayload = invoiceResult.qrImage;
-    }
+    // បង្កើតរូបភាព KHQR Card ស្តង់ដារជាតិ (ដូចក្នុង Web & Pic 2)
+    const merchantName = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
+    const cardBuffer = generateKhqrCardBuffer({
+      qrBase64: invoiceResult.qrImage,
+      merchantName,
+      amount,
+      billNumber: invoiceResult.orderId,
+    });
 
-    await ctx.replyWithPhoto(photoPayload, {
+    await ctx.replyWithPhoto({ source: cardBuffer }, {
       caption,
       parse_mode: 'HTML',
       ...keyboard,
     });
   } catch (err) {
-    console.error('Error replying with QR photo:', err);
+    console.error('Error replying with QR Card photo:', err);
+    // Fallback បើ Resvg ជួបបញ្ហា
     await ctx.reply(
       caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
       {
