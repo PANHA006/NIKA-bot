@@ -13,6 +13,7 @@
 4. **អញ្ជើញចូល Channel (One-Time Invite Link):** បង្កើត Link សុវត្ថិភាពខ្ពស់ (`member_limit: 1`) ផុតកំណត់ក្នុង ២៤ ម៉ោង ផ្ញើជូន User ភ្លាមៗ។
 5. **ប្រព័ន្ធការពារពេល Channel "ខូច" (Disaster Recovery):** សមាជិកភាពរក្សាទុកក្នុង Database ធានាថាសមាជិកអាចទាញយក Link ចូល Channel ថ្មីតាមរយៈ `/mychannel` ដោយមិនបាច់បង់ប្រាក់ម្ដងទៀត។
 6. **ប្រព័ន្ធផ្សាយពាណិជ្ជកម្ម (Ad & Broadcast System):** ផ្ដល់លទ្ធភាពឱ្យ Admin អាចបាញ់សារផ្សាយពាណិជ្ជកម្ម (Ads/Broadcast) ទៅកាន់ User ទាំងអស់ ឬចាត់ថ្នាក់តាម Target Group (Free vs VIP) តាមរយៈ Admin Dashboard និង Bot Command។
+7. **ក្ដារចុចប៊ូតុងខាងក្រោមអេក្រង់ (Persistent Reply Keyboard):** រៀបចំប៊ូតុង Menu ជាប់ខាងក្រោមអេក្រង់ទូរស័ព្ទរហូត (`persistent: true`, `resize_keyboard: true`) ងាយស្រួលចុចដោយមិនបាច់វាយ Command ដោយដៃ។
 
 ---
 

@@ -3,6 +3,7 @@ import { prisma, connectDatabase } from './database/prisma.js';
 import { registerBotMenuCommands } from './config/commands.js';
 import { loggerMiddleware } from './middlewares/logger.js';
 import { startApiServer } from './api/server.js';
+import { KEYBOARD_BUTTONS } from './config/keyboards.js';
 
 // Import Handlers
 import {
@@ -67,15 +68,23 @@ bot.action('help_profile', helpProfileHandler);
 bot.action('help_support', helpSupportHandler);
 bot.action('help_back', helpBackHandler);
 
-// ៤. ចុះឈ្មោះ Message Handlers
+// ៤. ចុះឈ្មោះ Keyboard Button Handlers (Persistent Bottom Keyboard)
+bot.hears(KEYBOARD_BUTTONS.MY_CHANNEL, myChannelCommandHandler);
+bot.hears(KEYBOARD_BUTTONS.PAYMENT, paymentCommandHandler);
+bot.hears(KEYBOARD_BUTTONS.PROFILE, profileCommandHandler);
+bot.hears(KEYBOARD_BUTTONS.VIDEO_THUMBNAIL, videoThumbnailCommandHandler);
+bot.hears(KEYBOARD_BUTTONS.HELP, helpCommandHandler);
+bot.hears(KEYBOARD_BUTTONS.SUPPORT, paymentAdminHandler);
+
+// ៥. ចុះឈ្មោះ Message Handlers ទូទៅ
 bot.on('text', textMessageHandler);
 
-// ៥. គ្រប់គ្រង Errors ទូទៅ (Error Handling)
+// ៦. គ្រប់គ្រង Errors ទូទៅ (Error Handling)
 bot.catch((err, ctx) => {
   console.error(`❌ មានបញ្ហា Error កើតឡើងចំពោះ Update ${ctx.updateType}:`, err);
 });
 
-// ៦. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
+// ៧. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
 const launchBot = async () => {
   try {
     console.log('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
