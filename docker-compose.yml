@@ -1,8 +1,8 @@
 services:
-  # ១. PostgreSQL Database Service
+  # ១. PostgreSQL Database
   postgres:
     image: postgres:16-alpine
-    container_name: nika_bot_postgres
+    container_name: nika_postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -18,17 +18,30 @@ services:
       timeout: 5s
       retries: 5
 
-  # ២. Telegram Bot Service
-  bot:
-    build: .
-    container_name: nika_telegram_bot
+  # ២. Backend (Telegram Bot + Admin REST API)
+  backend:
+    build: ./backend
+    container_name: nika_backend
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
+    ports:
+      - "5000:5000"
     environment:
       BOT_TOKEN: ${BOT_TOKEN}
       DATABASE_URL: postgresql://postgres:postgrespassword@postgres:5432/telegram_bot_db?schema=public
+      PORT: 5000
+
+  # ៣. Frontend Admin Dashboard
+  frontend:
+    build: ./frontend-admin-dashboard
+    container_name: nika_frontend_dashboard
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
 
 volumes:
   postgres_data:

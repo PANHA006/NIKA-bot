@@ -1,13 +1,14 @@
 /**
  * បញ្ជី Commands សម្រាប់បង្ហាញលើ Telegram Bot Menu Button
- * ចំណាំ៖ Telegram Bot API អនុញ្ញាតតែអក្សរតូច លេខ និងសញ្ញា underscore (_) ប៉ុណ្ណោះ (មិនអនុញ្ញាតសញ្ញា hyphen - ឡើយ)
+ * ចំណាំ៖ Telegram Bot API អនុញ្ញាតតែអក្សរតូច លេខ និងសញ្ញា underscore (_) ប៉ុណ្ណោះ
  */
 export const BOT_COMMANDS = [
-  { command: 'start', description: '🚀 ចាប់ផ្ដើម និងទទួលសារស្វាគមន៍' },
+  { command: 'start', description: '🚀 ចាប់ផ្ដើម និងជ្រើសរើសកញ្ចប់ VIP' },
+  { command: 'payment', description: '💳 ជាវកញ្ចប់ $1/ខែ ឬ $5/មួយជីវិត' },
+  { command: 'mychannel', description: '📢 ទទួល Link ចូល Channel (ពេល Channel ខូច)' },
+  { command: 'profile', description: '👤 មើលព័ត៌មានគណនី និងស្ថានភាព VIP' },
   { command: 'help', description: '📖 ការណែនាំអំពីរបៀបប្រើប្រាស់' },
-  { command: 'profile', description: '👤 មើលព័ត៌មានគណនីរបស់អ្នក' },
-  { command: 'video_thumbnail', description: 'ព័ត៌មាន video, Thumbnail និង description' },
-  { command: 'payment', description: '💳 ព័ត៌មានបង់ប្រាក់ និងកញ្ចប់សេវាកម្ម' },
+  { command: 'video_thumbnail', description: '🖼️ ព័ត៌មាន Video & Thumbnail' },
 ];
 
 /**

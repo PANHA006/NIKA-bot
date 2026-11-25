@@ -2,12 +2,15 @@ import { bot } from './config/bot.js';
 import { prisma, connectDatabase } from './database/prisma.js';
 import { registerBotMenuCommands } from './config/commands.js';
 import { loggerMiddleware } from './middlewares/logger.js';
+import { startApiServer } from './api/server.js';
 
 // Import Handlers
 import {
   startCommandHandler,
   welcomeButtonHandler,
   infoButtonHandler,
+  myChannelButtonHandler,
+  checkSubscriptionButtonHandler,
 } from './handlers/commands/start.js';
 import {
   helpCommandHandler,
@@ -24,29 +27,38 @@ import {
 } from './handlers/commands/videoThumbnail.js';
 import {
   paymentCommandHandler,
-  paymentKhqrHandler,
+  selectPlanHandler,
+  verifyPaymentButtonHandler,
   paymentAdminHandler,
 } from './handlers/commands/payment.js';
+import { myChannelCommandHandler } from './handlers/commands/mychannel.js';
 import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
 bot.use(loggerMiddleware);
 
-// ២. ចុះឈ្មោះ Commands ទាំង ៥
+// ២. ចុះឈ្មោះ Commands ទាំងអស់
 bot.start(startCommandHandler);
 bot.help(helpCommandHandler);
 bot.command('profile', profileCommandHandler);
 bot.command('video_thumbnail', videoThumbnailCommandHandler);
-bot.command('video-thumbnail', videoThumbnailCommandHandler); // Alias សម្រាប់គាំទ្រសញ្ញា hyphen
+bot.command('video-thumbnail', videoThumbnailCommandHandler);
 bot.command('payment', paymentCommandHandler);
+bot.command('mychannel', myChannelCommandHandler);
 
 // ៣. ចុះឈ្មោះ Button Callback Handlers (Inline Buttons)
 bot.action('btn_welcome', welcomeButtonHandler);
 bot.action('btn_info', infoButtonHandler);
+bot.action('btn_my_channel', myChannelButtonHandler);
+bot.action('btn_check_sub', checkSubscriptionButtonHandler);
+bot.action('btn_view_plans', paymentCommandHandler);
 bot.action('btn_thumb_yt', videoThumbnailButtonHandler);
 bot.action('btn_thumb_help', videoThumbnailButtonHandler);
-bot.action('btn_pay_khqr', paymentKhqrHandler);
 bot.action('btn_pay_admin', paymentAdminHandler);
+
+// Callback Handlers សម្រាប់ជ្រើសរើស Plan និងផ្ទៀងផ្ទាត់ការបង់ប្រាក់
+bot.action(/^pay_plan:/, selectPlanHandler);
+bot.action(/^verify_pay:/, verifyPaymentButtonHandler);
 
 // Help Buttons Callback Handlers
 bot.action('help_thumb', helpThumbHandler);
@@ -63,11 +75,15 @@ bot.catch((err, ctx) => {
   console.error(`❌ មានបញ្ហា Error កើតឡើងចំពោះ Update ${ctx.updateType}:`, err);
 });
 
-// ៦. ចាប់ផ្ដើមដំណើរការ Bot
+// ៦. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
 const launchBot = async () => {
   try {
     console.log('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
     await connectDatabase();
+
+    // ដំណើរការ REST API សម្រាប់ Admin Dashboard
+    const apiPort = process.env.PORT || 5000;
+    startApiServer(apiPort);
 
     console.log('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
     await registerBotMenuCommands(bot);

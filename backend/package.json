@@ -13,7 +13,9 @@
   "type": "module",
   "dependencies": {
     "@prisma/client": "^6.4.1",
+    "cors": "^2.8.6",
     "dotenv": "^18.0.10",
+    "express": "^5.3.0",
     "telegraf": "^4.16.3"
   },
   "devDependencies": {

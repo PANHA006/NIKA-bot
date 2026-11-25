@@ -1,92 +1,63 @@
-# Telegram Welcome Bot (with PostgreSQL & Docker)
+# Telegram Bot & Admin Dashboard (Full-Stack Monorepo)
 
-Telegram Bot បែប Professional បង្កើតឡើងដោយប្រើប្រាស់ **Node.js (Telegraf)**, **PostgreSQL (Prisma ORM)** និង **Docker** រៀបចំរួចជាស្រេចសម្រាប់ Hosting លើ **AWS**។
+ប្រព័ន្ធគ្រប់គ្រង Telegram Bot និងគេហទំព័រ Admin Dashboard ពេញលេញ រៀបចំឡើងដោយប្រើប្រាស់ស្ថាបត្យកម្ម Monorepo ជាមួយ **Docker Compose** ត្រៀមរួចជាស្រេចសម្រាប់ Hosting លើ **AWS**។
 
 ---
 
-## 🛠️ បច្ចេកវិទ្យាប្រើប្រាស់
-- **Runtime:** Node.js v20+ (ES Modules)
-- **Framework:** Telegraf
-- **Database:** PostgreSQL
-- **ORM:** Prisma v6
-- **Containerization:** Docker & Docker Compose
+## 📁 រចនាសម្ព័ន្ធ Folder (Project Structure)
+```text
+Telegram_bot_NIKA/
+├── backend/                       # ⚙️ Telegram Bot (Telegraf) + REST API (Express.js) + Prisma ORM
+│   ├── src/
+│   │   ├── api/                   # REST API endpoints (/api/stats, /api/users, /api/thumbnails)
+│   │   ├── handlers/              # Bot commands (/start, /help, /profile, ...)
+│   │   ├── services/              # Business logic (userService, videoThumbnailService)
+│   │   ├── database/              # PostgreSQL Prisma Client
+│   │   └── index.js               # Main entry point (Bot + API Server)
+│   ├── prisma/schema.prisma       # Database Models (User, VideoThumbnail)
+│   └── Dockerfile
+│
+├── frontend-admin-dashboard/      # 🖥️ Web Admin Dashboard (React + Vite)
+│   ├── src/
+│   │   ├── App.jsx                # Dashboard UI (Stats Cards, Users Table, Thumbnails Table)
+│   │   └── main.jsx
+│   └── Dockerfile
+│
+├── docker-compose.yml             # 🐳 Orchestration (PostgreSQL + Backend + Frontend)
+└── README.md
+```
 
 ---
 
 ## 🚀 របៀប Setup & ដំណើរការ (Quick Start)
 
-### ជម្រើសទី ១៖ ដំណើរការដោយប្រើ Docker (ងាយស្រួលបំផុត & ស័ក្តិសមសម្រាប់ AWS)
-
-គ្រាន់តែមាន **Docker Desktop** (ឬ Docker នៅលើ AWS EC2)៖
-
-1. បើកឯកសារ `.env` រួចកំណត់ `BOT_TOKEN` របស់អ្នកពី [@BotFather](https://t.me/BotFather)៖
-   ```env
-   BOT_TOKEN=your_telegram_bot_token_here
-   ```
-
-2. ដំណើរការ Command តែមួយគត់៖
+### ជម្រើសទី ១៖ ដំណើរការដោយប្រើ Docker Compose (ណែនាំខ្លាំងបំផុត - All-in-One)
+1. បើកឯកសារ `.env` រួចដាក់ `BOT_TOKEN` របស់អ្នកពី [@BotFather](https://t.me/BotFather)
+2. វាយ Command តែមួយគត់៖
    ```bash
    docker compose up --build -d
    ```
-   *Docker នឹងដំឡើង PostgreSQL Database, បង្កើត Table ដោយស្វ័យប្រវត្តតាមរយៈ Prisma, និងដំណើរការ Bot ភ្លាមៗ!*
-
-3. មើល Logs របស់ Bot៖
-   ```bash
-   docker compose logs -f bot
-   ```
-
-4. បិទដំណើរការ៖
-   ```bash
-   docker compose down
-   ```
+3. បើក Browser៖
+   * **Admin Dashboard:** `http://localhost:3000`
+   * **Backend REST API:** `http://localhost:5000/api/stats`
+   * **Telegram Bot:** ដំណើរការ និងស្ដាប់ទទួលសារ 24/7!
 
 ---
 
-### ជម្រើសទី ២៖ ដំណើរការ Local ដោយមិនប្រើ Docker (Manual Setup)
+### ជម្រើសទី ២៖ ដំណើរការ Local Development (ដោយដៃ)
 
-ប្រសិនបើអ្នកមាន PostgreSQL ដំឡើងលើកុំព្យូទ័រស្រាប់៖
+#### ១. ដំណើរការ Backend:
+```bash
+cd backend
+npm install
+npm run dev
+```
+*(ដំណើរការទាំង Telegram Bot និង REST API លើ Port 5000)*
 
-1. ដំឡើង Dependencies៖
-   ```bash
-   npm install
-   ```
-
-2. កំណត់ `.env`៖
-   ```env
-   BOT_TOKEN=your_telegram_bot_token
-   DATABASE_URL="postgresql://postgres:password@localhost:5432/telegram_bot_db?schema=public"
-   ```
-
-3. បង្កើត Tables ក្នុង Database ដោយប្រើ Prisma៖
-   ```bash
-   npx prisma db push
-   ```
-
-4. បើកមើល ឬកែសម្រួលទិន្នន័យតាមរយៈ Prisma Studio (UI Dashboard)៖
-   ```bash
-   npx prisma studio
-   ```
-
-5. ដំណើរការ Bot៖
-   ```bash
-   npm run dev
-   ```
-
----
-
-## ☁️ ការដាក់ឱ្យដំណើរការលើ AWS (AWS Deployment Guide)
-
-1. **បង្កើត AWS EC2 Instance** (ជ្រើសរើស Ubuntu 24.04 LTS, ប្រភេទ `t3.micro` ឬ `t4g.small`)
-2. **ដំឡើង Docker & Docker Compose** លើ EC2៖
-   ```bash
-   sudo apt update
-   sudo apt install docker.io docker-compose-v2 -y
-   sudo usermod -aG docker $USER
-   ```
-3. **Upload / Git Clone** គម្រោងនេះទៅកាន់ EC2
-4. បង្កើត `.env` រួចដាក់ `BOT_TOKEN`
-5. ដំណើរការ៖
-   ```bash
-   docker compose up -d
-   ```
-   *Bot របស់អ្នកនឹងដំណើរការ 24/7 ជាប់រហូតលើ AWS!*
+#### ២. ដំណើរការ Frontend Dashboard:
+```bash
+cd frontend-admin-dashboard
+npm install
+npm run dev
+```
+*(បើកមើល Dashboard លើ `http://localhost:3000`)*
