@@ -15,6 +15,7 @@ import {
 } from './handlers/commands/start.js';
 import {
   helpCommandHandler,
+  helpChannelHandler,
   helpThumbHandler,
   helpPayHandler,
   helpProfileHandler,
@@ -33,6 +34,7 @@ import {
   paymentAdminHandler,
 } from './handlers/commands/payment.js';
 import { myChannelCommandHandler } from './handlers/commands/mychannel.js';
+import { contactAdminHandler } from './handlers/commands/support.js';
 import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
@@ -45,7 +47,10 @@ bot.command('profile', profileCommandHandler);
 bot.command('video_thumbnail', videoThumbnailCommandHandler);
 bot.command('video-thumbnail', videoThumbnailCommandHandler);
 bot.command('payment', paymentCommandHandler);
+bot.command('buy_channel', paymentCommandHandler);
 bot.command('mychannel', myChannelCommandHandler);
+bot.command('join_channel', myChannelCommandHandler);
+bot.command('admin', contactAdminHandler);
 
 // ៣. ចុះឈ្មោះ Button Callback Handlers (Inline Buttons)
 bot.action('btn_welcome', welcomeButtonHandler);
@@ -62,6 +67,7 @@ bot.action(/^pay_plan:/, selectPlanHandler);
 bot.action(/^verify_pay:/, verifyPaymentButtonHandler);
 
 // Help Buttons Callback Handlers
+bot.action('help_channel', helpChannelHandler);
 bot.action('help_thumb', helpThumbHandler);
 bot.action('help_pay', helpPayHandler);
 bot.action('help_profile', helpProfileHandler);
@@ -74,7 +80,7 @@ bot.hears(KEYBOARD_BUTTONS.PAYMENT, paymentCommandHandler);
 bot.hears(KEYBOARD_BUTTONS.PROFILE, profileCommandHandler);
 bot.hears(KEYBOARD_BUTTONS.VIDEO_THUMBNAIL, videoThumbnailCommandHandler);
 bot.hears(KEYBOARD_BUTTONS.HELP, helpCommandHandler);
-bot.hears(KEYBOARD_BUTTONS.SUPPORT, paymentAdminHandler);
+bot.hears(KEYBOARD_BUTTONS.SUPPORT, contactAdminHandler);
 
 // ៥. ចុះឈ្មោះ Message Handlers ទូទៅ
 bot.on('text', textMessageHandler);

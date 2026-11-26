@@ -1,7 +1,26 @@
+import fs from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
 
+const CANDIDATE_FONT_PATHS = [
+  'C:\\Windows\\Fonts\\arial.ttf',
+  'C:\\Windows\\Fonts\\segoeui.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+  '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+  '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+  '/usr/share/fonts/TTF/DejaVuSans.ttf',
+];
+
+const CACHED_FONT_FILE = CANDIDATE_FONT_PATHS.find((p) => {
+  try {
+    return fs.existsSync(p);
+  } catch {
+    return false;
+  }
+});
+
 /**
- * បង្កើតរូបភាព KHQR Card ស្តង់ដារជាតិ (ដូចក្នុង Web & Pic 2)
+ * បង្កើតរូបភាព KHQR Card ស្តង់ដារជាតិ
+ * ប្រើ cached font file + lightweight shadow ដើម្បីកាត់បន្ថយ CPU blocking លើ Event Loop
  * @param {object} params - { qrBase64, merchantName, amount, billNumber }
  * @returns {Buffer} PNG Image Buffer
  */
@@ -23,11 +42,6 @@ export const generateKhqrCardBuffer = ({
   const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <defs>
-    <!-- Card Shadow -->
-    <filter id="cardShadow" x="-10%" y="-5%" width="120%" height="115%">
-      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#000000" flood-opacity="0.08" />
-    </filter>
-    
     <!-- Top Header Clip with right corner cut/accent -->
     <clipPath id="headerClip">
       <path d="
@@ -43,26 +57,29 @@ export const generateKhqrCardBuffer = ({
     </clipPath>
   </defs>
 
+  <!-- Lightweight Card Shadow (ជំនួស feDropShadow filter ដែលស៊ី CPU ខ្លាំង) -->
+  <rect x="14" y="18" width="496" height="756" rx="24" fill="#000000" fill-opacity="0.06" />
+
   <!-- Card Background -->
-  <rect x="12" y="12" width="496" height="756" rx="24" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2" filter="url(#cardShadow)" />
+  <rect x="12" y="12" width="496" height="756" rx="24" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2" />
 
   <!-- Red Header Banner -->
   <rect x="12" y="12" width="496" height="112" fill="#D0021B" clip-path="url(#headerClip)" />
 
   <!-- KHQR Logo Text in Header -->
   <g transform="translate(180, 42)">
-    <text x="80" y="38" text-anchor="middle" font-family="'Arial Black', Impact, sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" letter-spacing="4">
+    <text x="80" y="38" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" letter-spacing="4">
       KHQR
     </text>
   </g>
 
   <!-- Merchant Name -->
-  <text x="50" y="172" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="600" fill="#374151">
+  <text x="50" y="172" font-family="Arial, sans-serif" font-size="20" font-weight="600" fill="#374151">
     ${merchantName}
   </text>
 
   <!-- Amount -->
-  <text x="50" y="222" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="36" font-weight="800" fill="#111827">
+  <text x="50" y="222" font-family="Arial, sans-serif" font-size="36" font-weight="800" fill="#111827">
     $ ${formattedAmount}
   </text>
 
@@ -75,29 +92,31 @@ export const generateKhqrCardBuffer = ({
   <!-- Center Bakong Emblem Badge -->
   <g transform="translate(260, 468)">
     <circle cx="0" cy="0" r="28" fill="#D0021B" stroke="#FFFFFF" stroke-width="3.5" />
-    <!-- White Currency / Bakong emblem symbol -->
-    <text x="0" y="9" text-anchor="middle" font-family="system-ui, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF">
+    <text x="0" y="9" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF">
       $
     </text>
   </g>
 
   <!-- Reference / Bill Number at Bottom -->
-  <text x="260" y="705" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="500" fill="#9CA3AF" letter-spacing="0.5">
+  <text x="260" y="705" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#9CA3AF" letter-spacing="0.5">
     Ref: ${billNumber}
   </text>
 </svg>
 `;
 
   try {
+    const fontConfig = CACHED_FONT_FILE
+      ? { fontFiles: [CACHED_FONT_FILE], loadSystemFonts: false }
+      : { loadSystemFonts: true };
+
     const resvg = new Resvg(svg, {
       fitTo: { mode: 'width', value: width },
-      font: { loadSystemFonts: true },
+      font: fontConfig,
     });
     const pngData = resvg.render();
     return pngData.asPng();
   } catch (err) {
     console.error('❌ Error generating KHQR Card with resvg:', err);
-    // Fallback: convert base64 qr to buffer
     const base64Clean = qrBase64.replace(/^data:image\/\w+;base64,/, '');
     return Buffer.from(base64Clean, 'base64');
   }

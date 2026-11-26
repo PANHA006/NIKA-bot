@@ -1,19 +1,29 @@
 import { Markup } from 'telegraf';
+import { contactAdminHandler } from './support.js';
 import { prisma } from '../../database/prisma.js';
 import { findOrCreateUser } from '../../services/userService.js';
 import {
   createPaymentInvoice,
   checkGatewayPaymentStatus,
   activateSubscription,
+  checkUserActiveSubscription,
 } from '../../services/paymentService.js';
-import { sendInviteLinkToUser } from '../../services/channelService.js';
+import {
+  sendInviteLinkToUser,
+  sendPaymentReceiptToServiceChannel,
+} from '../../services/channelService.js';
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
+import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
 
 /**
  * Handle /payment command & view plans
  * បង្ហាញព័ត៌មានកញ្ចប់សេវាកម្មទាំង ២ ជាមួយរចនាបថ Blockquote និង Emojis
  */
 export const paymentCommandHandler = async (ctx) => {
+  if (ctx.callbackQuery) {
+    await ctx.answerCbQuery();
+  }
+
   const paymentMessage =
     `🎉 <b>កញ្ចប់សេវាកម្ម VIP ពិសេសមកដល់ហើយ! 🎁</b>\n` +
     `💎 <b>NIKA VIP Private Channel</b>\n\n` +
@@ -27,7 +37,6 @@ export const paymentCommandHandler = async (ctx) => {
     `💲 <b>តម្លៃ:</b> $5.00 USD\n` +
     `⚡ <b>សុវត្ថិភាព:</b> ចូល Channel ថ្មីបានរហូតទោះ Channel ចាស់ខូច` +
     `</blockquote>\n\n` +
-    `🌐 <b>Website:</b> https://lorndavid.online/\n` +
     `✅ <b>ចុចប៊ូតុងខាងក្រោមដើម្បីទិញ៖</b>`;
 
   const keyboard = Markup.inlineKeyboard([
@@ -44,133 +53,247 @@ export const paymentCommandHandler = async (ctx) => {
   });
 };
 
-/**
- * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR Card ស្អាតកម្រិតស្តង់ដារជាតិ (ដូចក្នុង Web & Pic 2)
- */
-export const selectPlanHandler = async (ctx) => {
-  await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR Card...');
+const formatExpireDate = (dateValue) => {
+  if (!dateValue) return 'N/A';
+  return new Date(dateValue).toLocaleDateString('km-KH');
+};
 
-  const callbackData = ctx.callbackQuery?.data || '';
-  const planType = callbackData.split(':')[1] || 'MONTHLY';
-  const amount = planType === 'LIFETIME' ? 5.00 : 1.00;
-  const planTitle = planType === 'LIFETIME' ? '👑 VIP Lifetime (មួយជីវិត)' : '🌟 VIP Monthly (៣០ ថ្ងៃ)';
+export const buildSubscriptionNotice = (subStatus, planType) => {
+  if (!subStatus?.hasAccess) return '';
 
-  const { user } = await findOrCreateUser(ctx.from);
-  if (!user) {
-    return ctx.reply('❌ មានបញ្ហាក្នុងការទាញយកគណនីរបស់អ្នក។ សូមចុច /start ម្តងទៀត។');
+  if (subStatus.planType === 'LIFETIME') {
+    return (
+      `☕ <i>សម្គាល់៖ អ្នកមានកញ្ចប់ VIP Lifetime (មួយជីវិត) រួចហើយ! ` +
+      `ប្រសិនបើអ្នកចង់ប៉ាវកាហ្វេ Admin អាចស្កេនទូទាត់បន្ថែមបាន ❤️</i>\n\n`
+    );
   }
 
-  // ហៅ API Gateway (/api/v1/khqr/generate)
-  const invoiceResult = await createPaymentInvoice({
-    userId: user.id,
-    planType,
-    amount,
-  });
-
-  if (!invoiceResult.success) {
-    return ctx.reply(`❌ បរាជ័យក្នុងការបង្កើត KHQR៖ ${invoiceResult.error}`);
+  if (subStatus.planType === 'MONTHLY' && planType === 'MONTHLY') {
+    return (
+      `ℹ️ <i>សម្គាល់៖ អ្នកមាន VIP Monthly សកម្មស្រាប់ (ផុតកំណត់៖ ${formatExpireDate(subStatus.expireDate)})។ ` +
+      `ការទិញលើកនេះនឹងបូកថែមសុពលភាព +៣០ ថ្ងៃទៀត!</i>\n\n`
+    );
   }
 
-  const caption =
+  if (subStatus.planType === 'MONTHLY' && planType === 'LIFETIME') {
+    return (
+      `ℹ️ <i>សម្គាល់៖ អ្នកមាន VIP Monthly សកម្មស្រាប់។ ` +
+      `ការទិញលើកនេះនឹងដំឡើងគណនីអ្នកទៅជា VIP Lifetime (មួយជីវិត)!</i>\n\n`
+    );
+  }
+
+  return '';
+};
+
+export const getInvoiceKeyboard = (orderId) => {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់ (Check Payment)', `verify_pay:${orderId}`)],
+    [Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans')],
+  ]);
+};
+
+export const buildInvoiceCaption = ({ planTitle, amount, orderId, subStatus, planType }) => {
+  const notice = buildSubscriptionNotice(subStatus, planType);
+
+  return (
     `🧾 <b>វិក្កយបត្របង់ប្រាក់ KHQR ស្វ័យប្រវត្តិ 🇰🇭</b>\n\n` +
+    notice +
     `<blockquote>` +
     `📦 <b>កញ្ចប់:</b> ${planTitle}\n` +
     `💲 <b>តម្លៃត្រូវបង់:</b> $${amount.toFixed(2)} USD\n` +
-    `🔢 <b>Order ID:</b> <code>${invoiceResult.orderId}</code>\n` +
+    `🔢 <b>Order ID:</b> <code>${orderId}</code>\n` +
     `⚡ <b>ប្រព័ន្ធ:</b> ស្កេនបានគ្រប់ធនាគារ (ABA, Bakong...)` +
     `</blockquote>\n\n` +
     `<blockquote>` +
     `📱 <b>របៀបទូទាត់ប្រាក់:</b>\n` +
-    `1️⃣ ចុចប៊ូតុង "📲 បើក App ធនាគារ" ឬថត Screen រូប QR Card នេះ\n` +
+    `1️⃣ ថត Screen ឬ Save រូប QR Card នេះ រួចស្កេនតាម App ធនាគារ\n` +
     `2️⃣ បង់ប្រាក់ចំនួន $${amount.toFixed(2)} ឱ្យបានត្រឹមត្រូវ\n` +
     `3️⃣ បង់រួចរាល់ ចុចប៊ូតុង "🔄 ពិនិត្យការទូទាត់" ខាងក្រោម!` +
     `</blockquote>\n\n` +
-    `✅ <b>ចុចប៊ូតុងខាងក្រោមក្រោយពេលផ្ទេររួច៖</b>`;
-
-  // រៀបចំប៊ូតុង Action
-  const keyboardRows = [];
-  if (invoiceResult.deeplink) {
-    keyboardRows.push([Markup.button.url('📲 បើក App ធនាគារ (Bakong Deeplink)', invoiceResult.deeplink)]);
-  }
-  keyboardRows.push([Markup.button.callback('🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់ (Check Payment)', `verify_pay:${invoiceResult.orderId}`)]);
-  keyboardRows.push([Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans')]);
-
-  const keyboard = Markup.inlineKeyboard(keyboardRows);
-
-  try {
-    // បង្កើតរូបភាព KHQR Card ស្តង់ដារជាតិ (ដូចក្នុង Web & Pic 2)
-    const merchantName = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
-    const cardBuffer = generateKhqrCardBuffer({
-      qrBase64: invoiceResult.qrImage,
-      merchantName,
-      amount,
-      billNumber: invoiceResult.orderId,
-    });
-
-    await ctx.replyWithPhoto({ source: cardBuffer }, {
-      caption,
-      parse_mode: 'HTML',
-      ...keyboard,
-    });
-  } catch (err) {
-    console.error('Error replying with QR Card photo:', err);
-    // Fallback បើ Resvg ជួបបញ្ហា
-    await ctx.reply(
-      caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
-      {
-        parse_mode: 'HTML',
-        ...keyboard,
-      }
-    );
-  }
+    `✅ <b>ចុចប៊ូតុងខាងក្រោមក្រោយពេលផ្ទេររួច៖</b>`
+  );
 };
+
+/**
+ * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR Card ស្អាតកម្រិតស្តង់ដារជាតិ
+ * ប្រើ In-Flight Lock តាម user ដើម្បីការពារ double-click និងដំណើរការ parallel ដើម្បីបង្កើនល្បឿន
+ */
+export const createSelectPlanHandler = ({
+  getOrCreateUser = findOrCreateUser,
+  checkSubscription = checkUserActiveSubscription,
+  createInvoice = createPaymentInvoice,
+  generateCardBuffer = generateKhqrCardBuffer,
+  saveUserState = upsertUserState,
+} = {}) => {
+  const inFlightUsers = new Set();
+
+  return async (ctx) => {
+    const userKey = ctx.from?.id ? String(ctx.from.id) : null;
+
+    if (userKey && inFlightUsers.has(userKey)) {
+      await ctx.answerCbQuery('⏳ កំពុងបង្កើតវិក្កយបត្រជូនអ្នក សូមរង់ចាំបន្តិច...');
+      return;
+    }
+
+    if (userKey) {
+      inFlightUsers.add(userKey);
+    }
+
+    try {
+      await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR Card...');
+
+      if (typeof ctx.sendChatAction === 'function') {
+        ctx.sendChatAction('upload_photo').catch(() => {});
+      }
+
+      const callbackData = ctx.callbackQuery?.data || '';
+      const planType = callbackData.split(':')[1] || 'MONTHLY';
+      const amount = planType === 'LIFETIME' ? 5.00 : 1.00;
+      const planTitle = planType === 'LIFETIME' ? '👑 VIP Lifetime (មួយជីវិត)' : '🌟 VIP Monthly (៣០ ថ្ងៃ)';
+
+      const [{ user }, subStatus] = await Promise.all([
+        getOrCreateUser(ctx.from),
+        checkSubscription(ctx.from?.id),
+      ]);
+
+      if (!user) {
+        return ctx.reply('❌ មានបញ្ហាក្នុងការទាញយកគណនីរបស់អ្នក។ សូមចុច /start ម្តងទៀត។');
+      }
+
+      // ហៅ API Gateway (/api/v1/khqr/generate)
+      const invoiceResult = await createInvoice({
+        userId: user.id,
+        planType,
+        amount,
+      });
+
+      if (!invoiceResult.success) {
+        return ctx.reply(`❌ បរាជ័យក្នុងការបង្កើត KHQR៖ ${invoiceResult.error}`);
+      }
+
+      saveUserState({
+        userId: user.id,
+        currentState: 'AWAITING_PAYMENT',
+        lastAction: callbackData || `pay_plan:${planType}`,
+        pendingOrderId: invoiceResult.orderId,
+      });
+
+      const caption = buildInvoiceCaption({
+        planTitle,
+        amount,
+        orderId: invoiceResult.orderId,
+        subStatus,
+        planType,
+      });
+
+      const keyboard = getInvoiceKeyboard(invoiceResult.orderId);
+
+      try {
+        const merchantName = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
+        const cardBuffer = generateCardBuffer({
+          qrBase64: invoiceResult.qrImage,
+          merchantName,
+          amount,
+          billNumber: invoiceResult.orderId,
+        });
+
+        await ctx.replyWithPhoto({ source: cardBuffer }, {
+          caption,
+          parse_mode: 'HTML',
+          ...keyboard,
+        });
+      } catch (err) {
+        console.error('Error replying with QR Card photo:', err);
+        await ctx.reply(
+          caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
+          {
+            parse_mode: 'HTML',
+            ...keyboard,
+          }
+        );
+      }
+    } finally {
+      if (userKey) {
+        inFlightUsers.delete(userKey);
+      }
+    }
+  };
+};
+
+export const selectPlanHandler = createSelectPlanHandler();
 
 /**
  * Handle ការចុចប៊ូតុងពិនិត្យការទូទាត់ (Verify Payment តាម /api/v1/check/:md5)
  */
-export const verifyPaymentButtonHandler = async (ctx) => {
-  const callbackData = ctx.callbackQuery?.data || '';
-  const orderId = callbackData.split(':')[1];
+export const createVerifyPaymentHandler = ({
+  checkStatus = checkGatewayPaymentStatus,
+  activate = activateSubscription,
+  findUserById = (userId) => prisma.user.findUnique({ where: { id: userId } }),
+  sendInvite = sendInviteLinkToUser,
+  sendReceipt = sendPaymentReceiptToServiceChannel,
+  clearUserState = clearPendingOrder,
+} = {}) => {
+  return async (ctx) => {
+    const callbackData = ctx.callbackQuery?.data || '';
+    const orderId = callbackData.split(':')[1];
 
-  if (!orderId) {
-    await ctx.answerCbQuery('❌ មិនស្គាល់លេខវិក្កយបត្រឡើយ');
-    return;
-  }
-
-  await ctx.answerCbQuery('🔄 កំពុងផ្ទៀងផ្ទាត់ជាមួយធនាគារជាតិ NBC...');
-
-  const checkResult = await checkGatewayPaymentStatus(orderId);
-
-  if (checkResult.paid) {
-    const activateResult = await activateSubscription(orderId, checkResult.transactionRef);
-
-    if (activateResult.success) {
-      const user = await prisma.user.findUnique({ where: { id: activateResult.payment.userId } });
-      if (user) {
-        await sendInviteLinkToUser(user.telegramId, activateResult.payment.planType, orderId);
-        await ctx.reply('✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ! សូមពិនិត្យមើលសារ invite link ខាងលើ។');
-      }
+    if (!orderId) {
+      await ctx.answerCbQuery('❌ មិនស្គាល់លេខវិក្កយបត្រឡើយ');
+      return;
     }
-  } else {
-    await ctx.reply(
-      `⏳ <b>ប្រព័ន្ធមិនទាន់ទទួលបានការទូទាត់នៅឡើយទេ!</b>\n\n` +
-      `<blockquote>` +
-      `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${orderId}</code>\n` +
-      `⚡ <b>ស្ថានភាព:</b> ⏳ PENDING (កំពុងរង់ចាំការផ្ទេរប្រាក់)` +
-      `</blockquote>\n\n` +
-      `👉 សូមប្រាកដថាអ្នកបានផ្ទេរប្រាក់ជោគជ័យតាម App ធនាគាររួចហើយ។\n` +
-      `👉 ប្រសិនបើអ្នកទើបតែផ្ទេររួច សូមរង់ចាំ ៥-១០ វិនាទី រួចចុចពិនិត្យម្ដងទៀត។`,
-      {
-        parse_mode: 'HTML',
-        ...Markup.inlineKeyboard([
-          [Markup.button.callback('🔄 ពិនិត្យការទូទាត់ម្ដងទៀត', `verify_pay:${orderId}`)],
-        ]),
+
+    await ctx.answerCbQuery('🔄 កំពុងផ្ទៀងផ្ទាត់ជាមួយធនាគារជាតិ NBC...');
+
+    const checkResult = await checkStatus(orderId);
+
+    if (checkResult.paid) {
+      const activateResult = await activate(orderId, checkResult.transactionRef);
+
+      if (activateResult.success) {
+        const user = await findUserById(activateResult.payment.userId);
+        if (user) {
+          clearUserState(user.id, 'VIP_ACTIVE');
+          await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
+          sendReceipt({ user, payment: activateResult.payment, orderId }).catch(() => {});
+
+          if (activateResult.subscription?.planType === 'LIFETIME') {
+            await ctx.reply(
+              '✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ! សមាជិកភាព VIP Lifetime របស់អ្នកសកម្មរួចរាល់ហើយ។ សូមពិនិត្យមើលសារ invite link ខាងលើ ❤️'
+            );
+          } else if (activateResult.subscription?.expireDate) {
+            await ctx.reply(
+              `✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ!\n` +
+              `📅 <b>កាលបរិច្ឆេទផុតកំណត់ថ្មី:</b> ${formatExpireDate(activateResult.subscription.expireDate)}\n` +
+              `សូមពិនិត្យមើលសារ invite link ខាងលើ។`,
+              { parse_mode: 'HTML' }
+            );
+          } else {
+            await ctx.reply('✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ! សូមពិនិត្យមើលសារ invite link ខាងលើ។');
+          }
+        }
       }
-    );
-  }
+    } else {
+      await ctx.reply(
+        `⏳ <b>ប្រព័ន្ធមិនទាន់ទទួលបានការទូទាត់នៅឡើយទេ!</b>\n\n` +
+        `<blockquote>` +
+        `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${orderId}</code>\n` +
+        `⚡ <b>ស្ថានភាព:</b> ⏳ PENDING (កំពុងរង់ចាំការផ្ទេរប្រាក់)` +
+        `</blockquote>\n\n` +
+        `👉 សូមប្រាកដថាអ្នកបានផ្ទេរប្រាក់ជោគជ័យតាម App ធនាគាររួចហើយ។\n` +
+        `👉 ប្រសិនបើអ្នកទើបតែផ្ទេររួច សូមរង់ចាំ ៥-១០ វិនាទី រួចចុចពិនិត្យម្ដងទៀត។`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('🔄 ពិនិត្យការទូទាត់ម្ដងទៀត', `verify_pay:${orderId}`)],
+          ]),
+        }
+      );
+    }
+  };
 };
 
+export const verifyPaymentButtonHandler = createVerifyPaymentHandler();
+
 export const paymentAdminHandler = async (ctx) => {
-  await ctx.answerCbQuery();
-  await ctx.reply('📞 សម្រាប់ជំនួយបន្ថែម សូមទាក់ទងមកកាន់ Admin តាម Telegram: @AdminSupport');
+  await contactAdminHandler(ctx);
 };

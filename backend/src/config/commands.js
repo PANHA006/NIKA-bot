@@ -3,12 +3,13 @@
  * ចំណាំ៖ Telegram Bot API អនុញ្ញាតតែអក្សរតូច លេខ និងសញ្ញា underscore (_) ប៉ុណ្ណោះ
  */
 export const BOT_COMMANDS = [
-  { command: 'start', description: '🚀 ចាប់ផ្ដើម និងជ្រើសរើសកញ្ចប់ VIP' },
-  { command: 'payment', description: '💳 ជាវកញ្ចប់ $1/ខែ ឬ $5/មួយជីវិត' },
-  { command: 'mychannel', description: '📢 ទទួល Link ចូល Channel (ពេល Channel ខូច)' },
-  { command: 'profile', description: '👤 មើលព័ត៌មានគណនី និងស្ថានភាព VIP' },
-  { command: 'help', description: '📖 ការណែនាំអំពីរបៀបប្រើប្រាស់' },
-  { command: 'video_thumbnail', description: '🖼️ ព័ត៌មាន Video & Thumbnail' },
+  { command: 'start', description: '🚀 ចាប់ផ្ដើម និងមើលស្ថានភាពគណនី' },
+  { command: 'join_channel', description: '📢 ទទួល Link ចូល VIP Channel' },
+  { command: 'buy_channel', description: '💳 ជាវកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត)' },
+  { command: 'profile', description: '👤 មើលព័ត៌មានគណនី និងថ្ងៃផុតកំណត់' },
+  { command: 'video_thumbnail', description: '🖼️ ទាញយក Thumbnail & ព័ត៌មានវីដេអូ' },
+  { command: 'help', description: '📖 បង្ហាញមជ្ឈមណ្ឌលជំនួយ' },
+  { command: 'admin', description: '📞 ទំនាក់ទំនង Admin (Customer Support)' },
 ];
 
 /**

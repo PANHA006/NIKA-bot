@@ -1,64 +1,133 @@
 import { Markup } from 'telegraf';
 import { checkUserActiveSubscription } from '../../services/paymentService.js';
-import { createOneTimeInviteLink } from '../../services/channelService.js';
+import {
+  createOneTimeInviteLink,
+  getFreeChannelLinks,
+  SERVICE_CHANNEL_ID,
+  FREE_CHANNEL_ID,
+} from '../../services/channelService.js';
 
 /**
- * Handle /mychannel command
- * ផ្ដល់ One-Time Invite Link ថ្មីសម្រាប់សមាជិក VIP (ដោះស្រាយបញ្ហាពេល Channel ចាស់ខូច)
+ * Escape HTML special characters for Telegram HTML parse_mode
  */
-export const myChannelCommandHandler = async (ctx) => {
-  const telegramId = ctx.from?.id;
-  const firstName = ctx.from?.first_name || 'សមាជិក';
+export const escapeHtml = (value) => {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+};
 
-  const subStatus = await checkUserActiveSubscription(telegramId);
+const DEFAULT_SERVICE_URL = `https://t.me/c/${SERVICE_CHANNEL_ID.replace('-100', '')}`;
+const DEFAULT_FREE_URL = `https://t.me/c/${FREE_CHANNEL_ID.replace('-100', '')}`;
 
-  if (!subStatus.hasAccess) {
-    const message =
-      `⚠️ <b>សួស្ដី ${firstName}!</b>\n\n` +
-      `អ្នកមិនទាន់មានសមាជិកភាព VIP សកម្មនៅឡើយទេ (ឬកញ្ចប់របស់អ្នកបានផុតកំណត់)។\n\n` +
-      `<blockquote>` +
-      `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly ($1 / ខែ)\n` +
-      `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime ($5 មួយជីវិត)` +
-      `</blockquote>\n\n` +
-      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីជាវកញ្ចប់ VIP៖</b>`;
+export const getFreeChannelButtonsRow = ({
+  serviceUrl = DEFAULT_SERVICE_URL,
+  freeUrl = DEFAULT_FREE_URL,
+} = {}) => [
+  Markup.button.url('🧾 NIKA Service (Free)', serviceUrl),
+  Markup.button.url('🎬 NIKA Free (Free)', freeUrl),
+];
 
-    const keyboard = Markup.inlineKeyboard([
-      [Markup.button.callback('🛒 ជាវកញ្ចប់ VIP ឥឡូវនេះ', 'btn_view_plans')],
+const ADMIN_BUTTON_ROW = [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')];
+
+/**
+ * បង្កើត Inline Keyboard សម្រាប់ User ដែលមិនទាន់មានសមាជិកភាព VIP
+ * ជួរទី ១ ចុចទៅកាន់ទិញ VIP (btn_view_plans), ជួរទី ២ Channel ឥតគិតថ្លៃ, ជួរទី ៣ Admin
+ */
+export const getNotSubscribedKeyboard = (freeLinks = {}) => {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', 'btn_view_plans')],
+    getFreeChannelButtonsRow(freeLinks),
+    ADMIN_BUTTON_ROW,
+  ]);
+};
+
+/**
+ * បង្កើតសារណែនាំសម្រាប់ User ដែលមិនទាន់ Subscribe ឬកញ្ចប់ផុតកំណត់
+ */
+export const buildNotSubscribedMessage = (firstName = 'សមាជិក') => {
+  const safeName = escapeHtml(firstName);
+
+  return (
+    `⚠️ <b>សួស្ដី ${safeName}! អ្នកមិនទាន់ជាសមាជិក VIP នៅឡើយទេ</b>\n\n` +
+    `<blockquote>` +
+    `💎 <b>សមាជិកភាព:</b> ⚪ Free User (ឬកញ្ចប់បានផុតកំណត់)\n` +
+    `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly ($1 / ខែ)\n` +
+    `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime ($5 មួយជីវិត)\n` +
+    `🎁 <b>Channel ឥតគិតថ្លៃ:</b> អាចចូល NIKA Service & NIKA Free បានភ្លាមៗ` +
+    `</blockquote>\n\n` +
+    `👉 <b>ចុចប៊ូតុង "🚀 ចូលរួម VIP Channel ឥឡូវនេះ" ដើម្បីជាវកញ្ចប់ VIP៖</b>`
+  );
+};
+
+/**
+ * បង្កើត Handler សម្រាប់ /mychannel, [📢 ចូល VIP Channel] និង btn_my_channel
+ * អនុញ្ញាតឱ្យ inject dependencies សម្រាប់ unit testing
+ */
+export const createMyChannelHandler = ({
+  checkSubscription = checkUserActiveSubscription,
+  createInviteLink = createOneTimeInviteLink,
+  fetchFreeChannelLinks = getFreeChannelLinks,
+} = {}) => {
+  return async (ctx) => {
+    if (ctx.callbackQuery) {
+      await ctx.answerCbQuery();
+    }
+
+    const telegramId = ctx.from?.id;
+    const firstName = ctx.from?.first_name || 'សមាជិក';
+    const safeName = escapeHtml(firstName);
+
+    const subStatus = await checkSubscription(telegramId);
+
+    if (!subStatus.hasAccess) {
+      const freeLinks = await fetchFreeChannelLinks().catch(() => ({}));
+      return ctx.reply(buildNotSubscribedMessage(firstName), {
+        parse_mode: 'HTML',
+        ...getNotSubscribedKeyboard(freeLinks),
+      });
+    }
+
+    // ប្រសិនបើមានសិទ្ធិ បង្កើត One-Time Invite Link ថ្មី និងទាញ link channel ឥតគិតថ្លៃព្រមគ្នា
+    const [linkResult, freeLinks] = await Promise.all([
+      createInviteLink({
+        telegramId,
+        name: firstName,
+        expireHours: 24,
+      }),
+      fetchFreeChannelLinks().catch(() => ({})),
     ]);
 
-    return ctx.reply(message, {
+    const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A';
+    const membershipBlock = subStatus.planType === 'LIFETIME'
+      ? `💎 <b>សមាជិកភាព:</b> 👑 VIP Lifetime (មួយជីវិត)\n`
+      : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
+
+    const successMessage =
+      `🎉 <b>សួស្ដី ${safeName}! សូមស្វាគមន៍មកកាន់ Channel VIP 🎁</b>\n\n` +
+      `<blockquote>` +
+      membershipBlock +
+      `🔒 <b>សុវត្ថិភាព:</b> ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
+      `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
+      `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិ` +
+      `</blockquote>\n\n` +
+      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
+
+    const keyboard = Markup.inlineKeyboard([
+      [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', linkResult.inviteLink)],
+      getFreeChannelButtonsRow(freeLinks),
+      ADMIN_BUTTON_ROW,
+    ]);
+
+    return ctx.reply(successMessage, {
       parse_mode: 'HTML',
       ...keyboard,
     });
-  }
-
-  // ប្រសិនបើមានសិទ្ធិ បង្កើត One-Time Invite Link ថ្មី
-  const linkResult = await createOneTimeInviteLink({
-    telegramId,
-    name: firstName,
-    expireHours: 24,
-  });
-
-  const planText = subStatus.planType === 'LIFETIME'
-    ? '👑 VIP Lifetime (មួយជីវិត)'
-    : `🌟 VIP Monthly (ផុតកំណត់៖ ${subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A'})`;
-
-  const successMessage =
-    `🎉 <b>សួស្ដី ${firstName}! សូមស្វាគមន៍មកកាន់ Channel VIP 🎁</b>\n\n` +
-    `<blockquote>` +
-    `👑 <b>ស្ថានភាព:</b> ${planText}\n` +
-    `🔒 <b>សុវត្ថិភាព:</b> ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
-    `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
-    `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិតាម Database` +
-    `</blockquote>\n\n` +
-    `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
-
-  const keyboard = Markup.inlineKeyboard([
-    [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', linkResult.inviteLink)],
-  ]);
-
-  await ctx.reply(successMessage, {
-    parse_mode: 'HTML',
-    ...keyboard,
-  });
+  };
 };
+
+/**
+ * Handle /mychannel command និងប៊ូតុង 📢 ចូល VIP Channel
+ * ផ្ដល់ One-Time Invite Link ថ្មីសម្រាប់សមាជិក VIP ឬបង្ហាញជម្រើសជាវកញ្ចប់សម្រាប់ User ថ្មី
+ */
+export const myChannelCommandHandler = createMyChannelHandler();

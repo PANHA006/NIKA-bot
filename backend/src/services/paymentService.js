@@ -44,6 +44,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
+        signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           accountId: GATEWAY_ACCOUNT_ID,
           merchantName: GATEWAY_MERCHANT_NAME,
@@ -201,7 +202,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
 
     let subscription;
     if (existingSubscription) {
-      if (payment.planType === 'LIFETIME') {
+      if (existingSubscription.planType === 'LIFETIME' || payment.planType === 'LIFETIME') {
         subscription = await prisma.subscription.update({
           where: { id: existingSubscription.id },
           data: {

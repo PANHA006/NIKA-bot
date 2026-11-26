@@ -4,6 +4,31 @@ import { prisma } from '../database/prisma.js';
 
 // ទាញយក Channel ID ពី Environment Variable (ឬអាច Update បាន)
 let activeChannelId = process.env.CHANNEL_ID || '-1005691131194';
+export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID || '-1005971383525';
+export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID || '-1006016542925';
+
+const publicInviteLinkCache = new Map();
+
+const escapeHtml = (value) => {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+};
+
+/**
+ * លាក់តួអក្សរខ្លះដើម្បីរក្សាឯកជនភាព (ឧ. Ni***, us***, 721***67)
+ */
+export const maskText = (value, visibleStart = 2, visibleEnd = 0) => {
+  const str = String(value ?? '').trim();
+  if (!str) return '***';
+  if (str.length <= visibleStart + visibleEnd) {
+    return `${str.slice(0, 1)}***`;
+  }
+  const start = str.slice(0, visibleStart);
+  const end = visibleEnd > 0 ? str.slice(-visibleEnd) : '';
+  return `${start}***${end}`;
+};
 
 /**
  * Update Channel ID ថ្មី (ពេល Channel ចាស់ខូច ឬផ្លាស់ប្ដូរ)
@@ -170,4 +195,115 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
     sentCount,
     failedCount,
   };
+};
+
+/**
+ * ទាញយក Invite Link សម្រាប់ Channel ឥតគិតថ្លៃ (ប្រើ cache ដើម្បីកុំឱ្យយឺត)
+ */
+export const getPublicChannelLink = async (channelId, telegram = bot.telegram) => {
+  if (publicInviteLinkCache.has(channelId)) {
+    return publicInviteLinkCache.get(channelId);
+  }
+
+  try {
+    const inviteLink = await telegram.exportChatInviteLink(channelId);
+    if (inviteLink) {
+      publicInviteLinkCache.set(channelId, inviteLink);
+      return inviteLink;
+    }
+  } catch (err) {
+    console.warn(`⚠️ មិនអាចទាញ Invite Link សម្រាប់ Channel ${channelId}:`, err.message);
+  }
+
+  return `https://t.me/c/${String(channelId).replace('-100', '')}`;
+};
+
+/**
+ * ទាញយក Link សម្រាប់ Channel ឥតគិតថ្លៃទាំង ២ (NIKA sevice & NIKA free)
+ */
+export const getFreeChannelLinks = async (telegram = bot.telegram) => {
+  const [serviceUrl, freeUrl] = await Promise.all([
+    getPublicChannelLink(SERVICE_CHANNEL_ID, telegram),
+    getPublicChannelLink(FREE_CHANNEL_ID, telegram),
+  ]);
+
+  return { serviceUrl, freeUrl };
+};
+
+/**
+ * បង្កើតសារវិក្កយបត្រ (Receipt) ដែលលាក់ព័ត៌មានផ្ទាល់ខ្លួនខ្លះសម្រាប់ Channel NIKA sevice
+ */
+export const buildServiceReceiptMessage = ({ user, payment, orderId }) => {
+  const maskedName = escapeHtml(maskText(user?.name || 'User', 2, 0));
+  const maskedUsername = user?.username ? `@${escapeHtml(maskText(user.username, 2, 0))}` : 'មិនមាន';
+  const maskedTgId = escapeHtml(maskText(user?.telegramId || '', 3, 2));
+  const planLabel = payment?.planType === 'LIFETIME' ? '👑 VIP Lifetime ($5)' : '🌟 VIP Monthly ($1)';
+  const amount = Number(payment?.amount ?? (payment?.planType === 'LIFETIME' ? 5 : 1)).toFixed(2);
+  const paidDate = new Date(payment?.paidAt || Date.now()).toLocaleString('km-KH');
+
+  return (
+    `🧾 <b>វិក្កយបត្របង់ប្រាក់ថ្មី (VIP Receipt) ✅</b>\n\n` +
+    `<blockquote>` +
+    `👤 <b>អតិថិជន:</b> ${maskedName}\n` +
+    `🔖 <b>Username:</b> ${maskedUsername}\n` +
+    `🆔 <b>Telegram ID:</b> <code>${maskedTgId}</code>\n` +
+    `📦 <b>កញ្ចប់:</b> ${planLabel}\n` +
+    `💲 <b>តម្លៃ:</b> $${amount} USD\n` +
+    `🔢 <b>Order ID:</b> <code>${escapeHtml(orderId || payment?.orderId || 'N/A')}</code>\n` +
+    `⏰ <b>កាលបរិច្ឆេទ:</b> ${paidDate}\n` +
+    `⚡ <b>ស្ថានភាព:</b> ✅ PAID (Verified)` +
+    `</blockquote>`
+  );
+};
+
+/**
+ * ផ្ញើវិក្កយបត្រទៅ Channel NIKA sevice (-1005971383525) ក្រោយពេលបង់ប្រាក់ជោគជ័យ
+ */
+export const sendPaymentReceiptToServiceChannel = async (
+  { user, payment, orderId },
+  telegram = bot.telegram,
+  channelId = SERVICE_CHANNEL_ID
+) => {
+  try {
+    const message = buildServiceReceiptMessage({ user, payment, orderId });
+    await telegram.sendMessage(channelId, message, { parse_mode: 'HTML' });
+    return { success: true };
+  } catch (error) {
+    console.warn(`⚠️ មិនអាចផ្ញើ Receipt ទៅ NIKA sevice (${channelId}):`, error.message);
+    return { success: false, error: error.message };
+  }
+};
+
+/**
+ * Post Video Title, Thumbnail និង Description ទៅ Channel NIKA free (-1006016542925)
+ */
+export const postVideoToFreeChannel = async (
+  { videoTitle, videoThumbnail, description },
+  telegram = bot.telegram,
+  channelId = FREE_CHANNEL_ID
+) => {
+  const safeTitle = escapeHtml(videoTitle);
+  const safeDesc = description ? `\n\n${escapeHtml(description)}` : '';
+  const caption = `🎬 <b>${safeTitle}</b>${safeDesc}`;
+
+  try {
+    await telegram.sendPhoto(channelId, videoThumbnail, {
+      caption,
+      parse_mode: 'HTML',
+    });
+    return { success: true, method: 'photo' };
+  } catch (photoError) {
+    console.warn(`⚠️ មិនអាចផ្ញើ Photo ទៅ NIKA free (${channelId}), សាកល្បង text:`, photoError.message);
+    try {
+      await telegram.sendMessage(
+        channelId,
+        `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`,
+        { parse_mode: 'HTML' }
+      );
+      return { success: true, method: 'message' };
+    } catch (msgError) {
+      console.warn(`⚠️ មិនអាចផ្ញើសារទៅ NIKA free (${channelId}):`, msgError.message);
+      return { success: false, error: msgError.message };
+    }
+  }
 };

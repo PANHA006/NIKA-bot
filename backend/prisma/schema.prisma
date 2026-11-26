@@ -16,10 +16,29 @@ model User {
   updatedAt     DateTime       @updatedAt @map("updated_at")
   lastActive    DateTime       @default(now()) @map("last_active")
 
+  state         UserState?
   payments      Payment[]
   subscriptions Subscription[]
 
+  @@index([lastActive])
   @@map("users")
+}
+
+model UserState {
+  id             Int      @id @default(autoincrement())
+  userId         Int      @unique @map("user_id")
+  currentState   String   @default("IDLE") @map("current_state") // "IDLE", "VIEWING_PLANS", "AWAITING_PAYMENT", "VIP_ACTIVE", "VIP_EXPIRED", "SUPPORT"
+  lastCommand    String?  @map("last_command")
+  lastAction     String?  @map("last_action")
+  pendingOrderId String?  @map("pending_order_id")
+  metadata       Json?    @map("metadata")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([currentState])
+  @@map("users_state")
 }
 
 model Subscription {
@@ -34,6 +53,8 @@ model Subscription {
 
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, status])
+  @@index([status, expireDate])
   @@map("subscriptions")
 }
 
@@ -56,6 +77,8 @@ model Payment {
 
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, status])
+  @@index([transactionRef])
   @@map("payments")
 }
 

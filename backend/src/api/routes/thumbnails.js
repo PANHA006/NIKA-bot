@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { createVideoThumbnail } from '../../services/videoThumbnailService.js';
+import { postVideoToFreeChannel } from '../../services/channelService.js';
 
 const router = Router();
 
@@ -37,7 +38,17 @@ router.post('/', async (req, res) => {
       description,
     });
 
-    res.status(201).json({ success: true, data: record });
+    let channelPosted = false;
+    if (req.body.postToChannel !== false) {
+      const postResult = await postVideoToFreeChannel({
+        videoTitle,
+        videoThumbnail,
+        description,
+      });
+      channelPosted = postResult.success;
+    }
+
+    res.status(201).json({ success: true, data: record, channelPosted });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
