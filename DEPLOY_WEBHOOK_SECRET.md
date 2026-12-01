@@ -6,6 +6,37 @@
 
 ---
 
+## ០. ស្ថានភាពបច្ចុប្បន្ន (Status)
+
+| ជំហាន | ស្ថានភាព | ចំណាំ |
+|---|---|---|
+| ① បង្កើត secret (hex ៦៤ តួ) | ✅ រួចរាល់ | បង្កើតដោយ `openssl rand -hex 32` |
+| ② ដាក់ក្នុង `.env` និង `backend/.env` | ✅ រួចរាល់ | តម្លៃដូចគ្នា ១០០% ទាំងពីរ |
+| ③ កំណត់ header នៅ Gateway | ⏳ **នៅសល់** | ត្រូវចម្លងតម្លៃទៅ lorndavid.online |
+| ④ Restart backend | ⏳ នៅសល់ | `docker compose up -d --force-recreate backend` |
+| ⑤ តេស្ត E2E បង់ប្រាក់ពិត | ⏳ នៅសល់ | មើល §៨.៣ |
+
+**ការផ្ទៀងផ្ទាត់ក្នុងម៉ាស៊ីន (បានធ្វើរួច)** — ដំណើរការ API ពិតដោយផ្ទុក `.env`៖
+
+```
+no-header   -> 401 (expect 401)
+wrong       -> 401 (expect 401)
+correct     -> 400 (expect 400 = past auth, missing order_id)
+```
+
+> ✅ បញ្ជាក់ថា secret ត្រូវបានផ្ទុក និងអនុវត្តត្រឹមត្រូវ។
+
+### របៀបចម្លងតម្លៃទៅ Gateway (ដោយមិនបង្ហាញក្នុង chat)
+
+```bash
+cd "D:/Desktop/Telegram_bot_NIKA"
+grep '^PAYMENT_WEBHOOK_SECRET=' .env | cut -d= -f2
+```
+
+ឬបើកឯកសារ `.env` ដោយផ្ទាល់ រួចចម្លងបន្ទាត់ `PAYMENT_WEBHOOK_SECRET=...`។
+
+---
+
 ## ១. គោលបំណង
 
 ការកែ **F1** បានធ្វើឱ្យ `PAYMENT_WEBHOOK_SECRET` ក្លាយជា **តម្រូវការចាំបាច់ (mandatory)** មិនមែនជា optional ទៀតទេ។ ឯកសារនេះពន្យល់៖
