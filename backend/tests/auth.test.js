@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { prisma } from '../src/database/prisma.js';
 import {
   createAdminToken,
   verifyAdminCredentials,
@@ -82,8 +83,10 @@ describe('authService unit tests', () => {
 describe('Admin API authentication integration tests', () => {
   let server;
   let baseUrl;
+  const originalQueryRaw = prisma.$queryRaw;
 
   beforeEach(async () => {
+    prisma.$queryRaw = async () => [{ '?column?': 1 }];
     process.env.ADMIN_USERNAME = 'admin';
     process.env.ADMIN_PASSWORD = 'test-password-123';
     process.env.ADMIN_TOKEN_SECRET = 'integration-test-secret';
@@ -100,6 +103,7 @@ describe('Admin API authentication integration tests', () => {
   });
 
   afterEach(async () => {
+    prisma.$queryRaw = originalQueryRaw;
     restoreEnv();
     if (server) {
       await new Promise((resolve) => server.close(resolve));

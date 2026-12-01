@@ -1,5 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { prisma } from '../src/database/prisma.js';
 import { createApiApp } from '../src/api/server.js';
 
 /**
@@ -37,7 +38,26 @@ describe('F26 — API integration', () => {
       },
     });
 
+  const originalPrismaModels = {
+    payment: prisma.payment,
+    user: prisma.user,
+    broadcastLog: prisma.broadcastLog,
+  };
+
   before(async () => {
+    prisma.payment = {
+      findUnique: async () => null,
+    };
+    prisma.user = {
+      findMany: async () => [],
+      count: async () => 0,
+    };
+    prisma.broadcastLog = {
+      findMany: async () => [],
+      count: async () => 0,
+      aggregate: async () => ({ _sum: { sentCount: 0, failedCount: 0 } }),
+    };
+
     process.env.ADMIN_USERNAME = VALID_USERNAME;
     process.env.ADMIN_PASSWORD = VALID_PASSWORD;
     process.env.ADMIN_TOKEN_SECRET = 'integration-secret';
@@ -64,6 +84,9 @@ describe('F26 — API integration', () => {
   });
 
   after(async () => {
+    prisma.payment = originalPrismaModels.payment;
+    prisma.user = originalPrismaModels.user;
+    prisma.broadcastLog = originalPrismaModels.broadcastLog;
     for (const [key, value] of Object.entries(originalEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

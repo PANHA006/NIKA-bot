@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { prisma } from '../src/database/prisma.js';
 import { createApiApp } from '../src/api/server.js';
 
 /**
@@ -10,6 +11,7 @@ import { createApiApp } from '../src/api/server.js';
 describe('F11 — Login rate limiting', () => {
   const originalPassword = process.env.ADMIN_PASSWORD;
   const originalUsername = process.env.ADMIN_USERNAME;
+  const originalQueryRaw = prisma.$queryRaw;
   let server;
   let baseUrl;
 
@@ -28,11 +30,13 @@ describe('F11 — Login rate limiting', () => {
     });
 
   beforeEach(() => {
+    prisma.$queryRaw = async () => [{ '?column?': 1 }];
     process.env.ADMIN_USERNAME = 'admin';
     process.env.ADMIN_PASSWORD = 'correct-horse-battery-staple';
   });
 
   afterEach(async () => {
+    prisma.$queryRaw = originalQueryRaw;
     if (originalPassword === undefined) {
       delete process.env.ADMIN_PASSWORD;
     } else {
