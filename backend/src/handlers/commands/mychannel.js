@@ -17,16 +17,22 @@ export const escapeHtml = (value) => {
     .replace(/>/g, '&gt;');
 };
 
-const DEFAULT_SERVICE_URL = `https://t.me/c/${SERVICE_CHANNEL_ID.replace('-100', '')}`;
-const DEFAULT_FREE_URL = `https://t.me/c/${FREE_CHANNEL_ID.replace('-100', '')}`;
+const DEFAULT_SERVICE_URL = SERVICE_CHANNEL_ID
+  ? `https://t.me/c/${SERVICE_CHANNEL_ID.replace('-100', '')}`
+  : null;
+const DEFAULT_FREE_URL = FREE_CHANNEL_ID
+  ? `https://t.me/c/${FREE_CHANNEL_ID.replace('-100', '')}`
+  : null;
 
 export const getFreeChannelButtonsRow = ({
   serviceUrl = DEFAULT_SERVICE_URL,
   freeUrl = DEFAULT_FREE_URL,
-} = {}) => [
-  Markup.button.url('🧾 NIKA Service (Free)', serviceUrl),
-  Markup.button.url('🎬 NIKA Free (Free)', freeUrl),
-];
+} = {}) => {
+  const row = [];
+  if (serviceUrl) row.push(Markup.button.url('🧾 NIKA Service (Free)', serviceUrl));
+  if (freeUrl) row.push(Markup.button.url('🎬 NIKA Free (Free)', freeUrl));
+  return row;
+};
 
 const ADMIN_BUTTON_ROW = [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')];
 
@@ -35,11 +41,11 @@ const ADMIN_BUTTON_ROW = [Markup.button.callback('📞 ទំនាក់ទំ�
  * ជួរទី ១ ចុចទៅកាន់ទិញ VIP (btn_view_plans), ជួរទី ២ Channel ឥតគិតថ្លៃ, ជួរទី ៣ Admin
  */
 export const getNotSubscribedKeyboard = (freeLinks = {}) => {
-  return Markup.inlineKeyboard([
-    [Markup.button.callback('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', 'btn_view_plans')],
-    getFreeChannelButtonsRow(freeLinks),
-    ADMIN_BUTTON_ROW,
-  ]);
+  const rows = [[Markup.button.callback('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', 'btn_view_plans')]];
+  const freeRow = getFreeChannelButtonsRow(freeLinks);
+  if (freeRow.length > 0) rows.push(freeRow);
+  rows.push(ADMIN_BUTTON_ROW);
+  return Markup.inlineKeyboard(rows);
 };
 
 /**

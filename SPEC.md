@@ -22,7 +22,7 @@
 
 | ការត្រួតពិនិត្យ | លទ្ធផល | ចំណាំ |
 |---|---|---|
-| Backend test suite (`node --test`) | ✅ **151 tests / 37 suites — pass 100%** | 29 test files គ្របដណ្តប់ handlers, auth, webhook, idempotency, queue, integration |
+| Backend test suite (`node --test`) | ✅ **159 tests / 39 suites — pass 100%** | 31 test files គ្របដណ្តប់ handlers, auth, webhook, idempotency, queue, storage, free-ad footer, integration |
 | Frontend test (`dashboardHelpers.test.js`) | ✅ **13 tests / 4 suites — pass 100%** | សាកល្បង helper logic, thumbnail form, retry & conversion rate |
 | Frontend production build (`vite build`) | ✅ **Success** | JS 307.24 kB (gzip 85.86 kB), CSS 6.77 kB |
 | Security & Ops posture | ✅ **Hardened (F1–F26)** | Helmet, CORS whitelist, Rate Limit, Pino + Request ID, Fail-closed Webhook, pg-boss |
@@ -433,7 +433,7 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 
 ## ៨. Test Coverage
 
-សរុប៖ **29 test files** នៅ `backend/tests/` (**151 tests / 37 suites — pass 100%**) និង **1 test file** នៅ `frontend-admin-dashboard/tests/` (**13 tests / 4 suites — pass 100%**)។
+សរុប៖ **31 test files** នៅ `backend/tests/` (**159 tests / 39 suites — pass 100%**) និង **1 test file** នៅ `frontend-admin-dashboard/tests/` (**13 tests / 4 suites — pass 100%**)។
 
 | Test file | ចំណុចសាកល្បង |
 |---|---|
@@ -476,12 +476,12 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 - **F6. ដក cleanup ចេញពី `/api/payment/list`** — ✅ **FIXED**
 - **F7. Background Job Queue** — ✅ **FIXED** (`pg-boss` queues `broadcast.send` និង `video.post` + `202` + `telegramRetry.js`)
 - **F8. `.env.example` ពេញលេញ** — ✅ **FIXED**
-- **F9. Channel ID fallback hardcode** — នៅមាន fallback IDs ក្នុង `channelService.js` ពេល env ទទេ (អាចប្ដូរជា `null` នៅពេលក្រោយ)
+- **F9. Channel ID fallback hardcode** — ✅ **FIXED** (`channelService.js` ប្រើ `process.env.* || null` ជំនួស ID hardcode)
 - **F10. `Payment.amount` Decimal(10,2)** — ✅ **FIXED**
 - **F11. Rate Limiting** — ✅ **FIXED** (`express-rate-limit` 5/15min សម្រាប់ login, 300/min សម្រាប់ API)
 - **F12. `ADMIN_TOKEN_SECRET` fallback** — នៅមាន random per-process fallback ក្នុង dev (ក្នុង production ត្រូវកំណត់ក្នុង `.env`)
 
-### 🟡 P2 — មធ្យម — ✅ បានកែភាគច្រើន (F13–F16, F18–F19, F21–F22, F24–F26)
+### 🟡 P2 — មធ្យម — ✅ បានកែរួចរាល់ (លើកលែង F23 i18n)
 
 | # | ចំណុច | ស្ថានភាព | កំណត់ចំណាំ |
 |---|---|---|---|
@@ -489,10 +489,10 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 | F14 | Broadcast UI `photoUrl` input | ✅ **FIXED** | `BroadcastTab.jsx` |
 | F15 | Channel pagination + negative cache ៥ នាទី | ✅ **FIXED** | `channels.js`, `channelService.js` |
 | F16 | `prisma migrate deploy` + migrations | ✅ **FIXED** | 3 migrations ក្នុង `prisma/migrations/` |
-| F17 | Base64 image ក្នុង DB → Object Storage (S3/R2) | ⏳ **Future** | ជម្រើសពង្រីកពេលទិន្នន័យធំ |
+| F17 | Base64 image ក្នុង DB → Object Storage (S3/R2) | ✅ **FIXED** | `storageService.js` (SigV4 + fallback safe) |
 | F18 | រក្សា `FAILED` payments 90 ថ្ងៃ | ✅ **FIXED** | `PAYMENT_FAILED_RETENTION_DAYS` |
 | F19 | Daily expiry reminder cron (`renewalRemindedAt`) | ✅ **FIXED** | `subscriptionReminderService.js` |
-| F20 | Footer/Sponsored Ads សម្រាប់ Free Users | ⏳ **Future** | មិនទាន់អនុវត្ត |
+| F20 | Footer/Sponsored Ads សម្រាប់ Free Users | ✅ **FIXED** | `freeAdFooter.js` (Video + Welcome) |
 | F21/F22 | Helmet, CORS whitelist, Pino + Request ID, Health check | ✅ **FIXED** | `api/server.js` |
 | F23 | i18n layer (Khmer strings hardcode) | ⏳ **Future** | កំណត់ `TZ=Asia/Phnom_Penh` រួច |
 | F24 | `BOT_TOKEN` guard ពេល startup | ✅ **FIXED** | `config/bot.js` |
@@ -514,11 +514,11 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 
 **ចំណុចខ្លាំង៖**
 - ស្ថាបត្យកម្មស្អាត, បំបែក layer ច្បាស់ (routes → services → prisma) និង Background Queue (`pg-boss`)។
-- DI pattern + Prisma boundary stubs ធ្វើឱ្យ **151 backend tests** និង **13 frontend tests** ដំណើរការលឿនដោយមិនពឹង DB ខាងក្រៅ។
+- DI pattern + Prisma boundary stubs ធ្វើឱ្យ **159 backend tests** និង **13 frontend tests** ដំណើរការលឿនដោយមិនពឹង DB ខាងក្រៅ។
 - សុវត្ថិភាព និងប្រតិបត្តិការ production-grade៖ fail-closed webhook, atomic idempotency, rate limit, helmet, CORS whitelist, pino logging, disaster recovery, និង daily renewal reminder។
 
 **ការវាយតម្លៃរួម៖** ប្រព័ន្ធស្ថិតក្នុងស្ថានភាព **Production-Ready** (គ្រាន់តែកំណត់ `.env` ឱ្យពេញលេញ ជាពិសេស `PAYMENT_WEBHOOK_SECRET`, `ADMIN_PASSWORD`, `ADMIN_TOKEN_SECRET`, និង `BOT_TOKEN` មុន Deploy)។
 
 ---
 
-*ឯកសារនេះត្រូវបានធ្វើបច្ចុប្បន្នភាពដោយផ្អែកលើការត្រួតពិនិត្យកូដជាក់ស្ដែង, ការរត់ test suite (151 backend + 13 frontend — pass 100%), និងការសាងសង់ production build (`vite build`) នៅថ្ងៃ ០១ ធ្នូ ២០២៦។*
+*ឯកសារនេះត្រូវបានធ្វើបច្ចុប្បន្នភាពដោយផ្អែកលើការត្រួតពិនិត្យកូដជាក់ស្ដែង, ការរត់ test suite (159 backend + 13 frontend — pass 100%), និងការសាងសង់ production build (`vite build`) នៅថ្ងៃ ០១ ធ្នូ ២០២៦។*

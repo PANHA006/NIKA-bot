@@ -2,10 +2,10 @@ import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 
-// ទាញយក Channel ID ពី Environment Variable (ឬអាច Update បាន)
-let activeChannelId = process.env.CHANNEL_ID || '-1005691131194';
-export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID || '-1005971383525';
-export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID || '-1006016542925';
+// ទាញយក Channel ID ពី Environment Variable (ឬ Database `channels` table)
+let activeChannelId = process.env.CHANNEL_ID?.trim() || null;
+export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID?.trim() || null;
+export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID?.trim() || null;
 let activeServiceChannelId = SERVICE_CHANNEL_ID;
 let activeFreeChannelId = FREE_CHANNEL_ID;
 
@@ -96,32 +96,37 @@ export const seedDefaultChannelsIfEmpty = async () => {
     const count = await prisma.channel.count();
     if (count > 0) return;
 
-    const defaults = [
-      {
+    const defaults = [];
+    if (activeChannelId) {
+      defaults.push({
         name: 'NIKA VIP Channel',
         channelId: activeChannelId,
         role: 'VIP',
         status: 'LIVE',
         isActive: true,
         description: 'Channel សម្រាប់សមាជិក VIP ($1/mo, $5/Lifetime)',
-      },
-      {
+      });
+    }
+    if (activeServiceChannelId) {
+      defaults.push({
         name: 'NIKA Service Receipt',
         channelId: activeServiceChannelId,
         role: 'SERVICE',
         status: 'LIVE',
         isActive: true,
         description: 'Channel សម្រាប់ផ្ញើវិក្កយបត្របង់ប្រាក់ (NIKA Service)',
-      },
-      {
+      });
+    }
+    if (activeFreeChannelId) {
+      defaults.push({
         name: 'NIKA Free Video',
         channelId: activeFreeChannelId,
         role: 'FREE',
         status: 'LIVE',
         isActive: true,
         description: 'Channel សម្រាប់បង្ហោះ Video Thumbnails ឥតគិតថ្លៃ',
-      },
-    ];
+      });
+    }
 
     if (process.env.BACKUP_CHANNEL_ID?.trim()) {
       defaults.push({
@@ -232,6 +237,15 @@ export const createOneTimeInviteLink = async ({
   name = 'VIP Member',
   expireHours = 24,
 }) => {
+  if (!channelId) {
+    console.warn('⚠️ មិនទាន់បានកំណត់ VIP CHANNEL_ID — មិនអាចបង្កើត Invite Link បានទេ');
+    return {
+      success: false,
+      inviteLink: null,
+      error: 'VIP Channel ID not configured',
+    };
+  }
+
   try {
     const expireTimestamp = Math.floor(Date.now() / 1000) + expireHours * 3600;
 
@@ -381,6 +395,7 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
  * ទាញយក Invite Link សម្រាប់ Channel ឥតគិតថ្លៃ (ប្រើ cache ដើម្បីកុំឱ្យយឺត)
  */
 export const getPublicChannelLink = async (channelId, telegram = bot.telegram) => {
+  if (!channelId) return null;
   if (publicInviteLinkCache.has(channelId)) {
     return publicInviteLinkCache.get(channelId);
   }
@@ -444,6 +459,11 @@ export const sendPaymentReceiptToServiceChannel = async (
   telegram = bot.telegram,
   channelId = activeServiceChannelId
 ) => {
+  if (!channelId) {
+    console.warn('⚠️ មិនទាន់បានកំណត់ SERVICE_CHANNEL_ID — រំលងការផ្ញើ Receipt');
+    return { success: false, error: 'Service Channel ID not configured' };
+  }
+
   try {
     const message = buildServiceReceiptMessage({ user, payment, orderId });
     await telegram.sendMessage(channelId, message, { parse_mode: 'HTML' });
@@ -484,6 +504,11 @@ export const postVideoToFreeChannel = async (
   telegram = bot.telegram,
   channelId = activeFreeChannelId
 ) => {
+  if (!channelId) {
+    console.warn('⚠️ មិនទាន់បានកំណត់ FREE_CHANNEL_ID — រំលងការបង្ហោះ Video');
+    return { success: false, error: 'Free Channel ID not configured' };
+  }
+
   const caption = buildVideoCaption(videoTitle, description);
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';

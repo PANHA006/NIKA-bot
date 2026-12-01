@@ -10,6 +10,7 @@ import {
   getFreeChannelLinks,
   parseMediaInput,
 } from '../../services/channelService.js';
+import { appendFreeAdFooter } from '../../utils/freeAdFooter.js';
 
 const PAGE_LIMIT = 10;
 
@@ -146,15 +147,17 @@ export const videoViewHandler = async (
     actionRows.push([Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteRes.inviteLink)]);
   } else {
     const freeLinks = await getFreeLinks();
-    actionRows.push([
-      Markup.button.callback('💳 ទិញកញ្ចប់ VIP ($1 / $5)', 'btn_view_plans'),
-      Markup.button.url('🎬 ចូល Free Channel', freeLinks.freeUrl),
-    ]);
+    const freeRow = [Markup.button.callback('💳 ទិញកញ្ចប់ VIP ($1 / $5)', 'btn_view_plans')];
+    if (freeLinks?.freeUrl) {
+      freeRow.push(Markup.button.url('🎬 ចូល Free Channel', freeLinks.freeUrl));
+    }
+    actionRows.push(freeRow);
   }
   actionRows.push([Markup.button.callback('⬅️ ត្រឡប់ទៅបញ្ជីវីដេអូ', `vid_back:${page}`)]);
 
   const keyboard = Markup.inlineKeyboard(actionRows);
-  const caption = buildVideoCaption(video.videoTitle, video.description);
+  const baseCaption = buildVideoCaption(video.videoTitle, video.description);
+  const caption = appendFreeAdFooter(baseCaption, { isVip: Boolean(subStatus.hasAccess) });
   const { mediaInput } = parseMediaInput(video.videoThumbnail);
   const sendAsPhoto = String(video.sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO';
 

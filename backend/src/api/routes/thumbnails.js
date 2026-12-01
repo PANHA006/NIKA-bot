@@ -7,6 +7,7 @@ import {
   updateTelegramVideoPosts,
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
+import { uploadDataUrlToObjectStorage } from '../../services/storageService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
@@ -71,10 +72,12 @@ router.post('/', async (req, res) => {
     }
 
     const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
+    const storedMedia = await uploadDataUrlToObjectStorage(videoThumbnail);
+    const resolvedThumbnail = storedMedia.url;
 
     const record = await createVideoThumbnail({
       videoTitle,
-      videoThumbnail,
+      videoThumbnail: resolvedThumbnail,
       description,
     });
 
@@ -175,11 +178,14 @@ router.put('/:id', async (req, res) => {
 
     const { videoTitle, videoThumbnail, description } = req.body || {};
     const cleanTitle = videoTitle !== undefined ? String(videoTitle).trim() : existing.videoTitle;
-    const cleanUrl = videoThumbnail !== undefined ? String(videoThumbnail).trim() : existing.videoThumbnail;
+    const rawUrl = videoThumbnail !== undefined ? String(videoThumbnail).trim() : existing.videoThumbnail;
     const cleanDesc = description !== undefined ? String(description || '').trim() || null : existing.description;
-    if (!cleanTitle || !cleanUrl) {
+    if (!cleanTitle || !rawUrl) {
       return res.status(400).json({ success: false, error: 'videoTitle និង videoThumbnail គឺចាំបាច់' });
     }
+    const cleanUrl = videoThumbnail !== undefined
+      ? (await uploadDataUrlToObjectStorage(rawUrl)).url
+      : rawUrl;
 
     const updated = await prisma.videoThumbnail.update({
       where: { id },
