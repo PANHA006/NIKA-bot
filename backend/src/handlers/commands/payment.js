@@ -254,6 +254,18 @@ export const createVerifyPaymentHandler = ({
         if (user) {
           clearUserState(user.id, 'VIP_ACTIVE');
           await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
+
+          // ♻️ ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ — មិនបន្ថែមថ្ងៃ និងមិនផ្ញើវិក្កយបត្រម្ដងទៀត
+          if (activateResult.alreadyProcessed) {
+            await ctx.reply(
+              `ℹ️ <b>ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ!</b>\n\n` +
+              `សមាជិកភាពរបស់អ្នកសកម្មស្រាប់ — គ្មានការបន្ថែមថ្ងៃស្ទួនឡើយ។\n` +
+              `ខាងក្រោមជា Invite Link ថ្មីសម្រាប់អ្នក ❤️`,
+              { parse_mode: 'HTML' }
+            );
+            return;
+          }
+
           sendReceipt({ user, payment: activateResult.payment, orderId }).catch(() => {});
 
           if (activateResult.subscription?.planType === 'LIFETIME') {

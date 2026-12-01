@@ -72,6 +72,11 @@ router.post('/webhook', async (req, res) => {
       const activateResult = await activateSubscription(orderId, transactionRef);
 
       if (activateResult.success) {
+        // ♻️ Webhook ស្ទួន — កុំផ្ញើ Invite Link ម្ដងទៀត
+        if (activateResult.alreadyProcessed) {
+          return res.json({ success: true, message: 'Webhook already processed (idempotent).' });
+        }
+
         const { payment: activatedPayment } = activateResult;
         // ស្វែងរក telegramId របស់ User
         const user = await prisma.user.findUnique({ where: { id: activatedPayment.userId } });
@@ -111,7 +116,7 @@ router.post('/check', requireAdminAuth, async (req, res) => {
     // បើ Gateway បញ្ជាក់ថា Paid តែ status ក្នុង DB នៅ PENDING
     if (checkResult.paid && checkResult.payment?.status !== 'SUCCESS') {
       const activateResult = await activateSubscription(order_id, checkResult.transactionRef);
-      if (activateResult.success) {
+      if (activateResult.success && !activateResult.alreadyProcessed) {
         const user = await prisma.user.findUnique({ where: { id: checkResult.payment.userId } });
         if (user) {
           await sendInviteLinkToUser(user.telegramId, checkResult.payment.planType, order_id);
