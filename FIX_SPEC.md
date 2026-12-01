@@ -2,7 +2,7 @@
 
 > **ឯកសារនេះជាការបញ្ជាក់អំពី "អ្វីនឹងត្រូវផ្លាស់ប្ដូរ" មុនពេលចាប់ផ្ដើមកូដ។**
 > យោងលើ `SPEC.md` §៩ (Findings F1–F26) · កាលបរិច្ឆេទ ០១ ធ្នូ ២០២៦
-> **ស្ថានភាព៖ P0 (F1–F3) និង P1 (F4, F5, F6, F8, F10, F11) ត្រូវបានអនុម័ត និងកែរួចរាល់ — មើល §៧ (Fix Log)។ P2 រង់ចាំការអនុម័ត។**
+> **ស្ថានភាព៖ P0 + P1 + P2 ទាំងអស់ (F1–F26) ត្រូវបានកែរួចរាល់ — មើល §៧ (Fix Log)។ រង់ចាំការត្រួតពិនិត្យ និង merge។**
 
 ---
 
@@ -449,8 +449,22 @@ Branch៖ `fix/p0-security` (បង្កើតចេញពី `feature-bot-comm
 | F5 | `expireSubscriptions()` + timer រាល់ម៉ោង + query VIP គិត expireDate | `7a4c41f` | `services/paymentService.js`, `index.js`, `routes/stats.js`, `routes/users.js`, `tests/subscriptionExpiry.test.js` | +4 |
 | F6 | ដក cleanup ចេញពី `GET /api/payment/list` | `66cab6e` | `routes/payment.js`, `tests/paymentListNoCleanup.test.js` | +1 |
 | F11 | `express-rate-limit`: login 5/15min, API 300/min | `1b47ecc` | `api/server.js`, `package.json`, `tests/rateLimit.test.js` | +3 |
+| F7 | Broadcast/Video fan-out → pg-boss queue, 202 + job status, 429 retry | `4ec66b8` | `services/jobQueue.js`, `utils/telegramRetry.js`, `routes/broadcast.js`, `routes/thumbnails.js`, `schema.prisma`, `index.js` | +10 |
+| F18 | រក្សា FAILED payment ៩០ ថ្ងៃ (`PAYMENT_FAILED_RETENTION_DAYS`) | `c0ee4bb` | `services/paymentService.js`, `tests/paymentLifecycle.test.js` | +1 |
+| F15 | Channel pagination + negative cache ៥ នាទីសម្រាប់ getChat | `d471f70` | `routes/channels.js`, `services/channelService.js`, `tests/channelPagination.test.js` | +3 |
+| F16 | `prisma migrate deploy` ជំនួស `db push` + initial migration + baseline | `3f9a016` | `prisma/migrations/**`, `Dockerfile`, `README.md` | — |
+| F21 + F22 | helmet, CORS allow-list, pino + request ID, health check ពិតប្រាកដ | `2da9742` | `api/server.js`, `package.json`, `tests/httpHardening.test.js` | +6 |
+| F19 | Cron រំលឹកផុតកំណត់ប្រចាំថ្ងៃ (`renewalRemindedAt`) | `695882b` | `services/subscriptionReminderService.js`, `index.js`, `schema.prisma`, migration ថ្មី | +7 |
+| F13/14/24/25 | លុប `VerifyPaymentPage`, photoUrl ក្នុង Broadcast, BOT_TOKEN guard, deprecate migrate | `b9e2648` | `config/bot.js`, `routes/payment.js`, `BroadcastTab.jsx`, `tests/deprecatedRoutes.test.js` | +3 |
+| F26 | Integration tests + backfill `broadcast_logs.status/total` + users 400 | `beb7f55` | `tests/integration.test.js`, migration ថ្មី, `routes/users.js` | +14 |
 
-**លទ្ធផលសាកល្បង៖** `npm test` → **107 tests / 25 suites — pass 100%** (ពី ៨១ មុនការកែ)។ `vite build` ជោគជ័យ។
+**លទ្ធផលសាកល្បង៖** `npm test` → **151 tests / 35 suites — pass 100%** (ពី ៨១ មុនការកែ)។ Frontend៖ **13 tests pass**, `vite build` ជោគជ័យ (307 KB / gzip 86 KB)។
+
+### 🔎 Bug ជាក់ស្តែងដែលរកឃើញពេលធ្វើ Integration Tests (F26)
+
+`broadcast_logs.status` និង `total` **មិនមាន** ក្នុង Database ផ្ទះបាយ (បង្កើតពី `db push` ជំនាញចាស់) → `GET /api/broadcast/logs` តប **500**។ ដោះស្រាយដោយ migration `20261201120000_broadcast_log_status_total` (ប្រើ `IF NOT EXISTS` ដើម្បីសុវត្ថិភាពទាំង DB ថ្មី និងចាស់)។
+
+> ⚠️ នេះជាមូលហេតុដែល **Baseline (F16) មិនគ្រប់គ្រាន់តែឯង** — ត្រូវរត់ `prisma migrate deploy` បន្ទាប់ពី pull ដើម្បីទទួល columns ថ្មី។
 
 ### ⚠️ ជំហានចាំបាច់មុន Deploy (ដោយសារ F1)
 
@@ -463,4 +477,4 @@ Branch៖ `fix/p0-security` (បង្កើតចេញពី `feature-bot-comm
 
 ---
 
-*ឯកសារនេះជាការបញ្ជាក់ផែនការ។ ការកែ P1/P2 នឹងចាប់ផ្ដើមបន្ទាប់ពីអ្នកអនុម័តវិសាលភាពបន្ថែម។*
+*ឯកសារនេះជាកំណត់ត្រានៃការកែដែលបានបញ្ចប់។ សម្រាប់ជំហាន deploy សូមមើល `DEPLOY_WEBHOOK_SECRET.md` និង §៧ ខាងលើ។*
