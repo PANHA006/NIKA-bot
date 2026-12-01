@@ -7,3 +7,4 @@ frontend-admin-dashboard/dist/
 backend/.env
 *.log
 .DS_Store
+.workbuddy-ai/
