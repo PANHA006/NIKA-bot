@@ -24,6 +24,7 @@ export default function BroadcastTab({
     targetGroup: 'ALL',
     buttonText: '',
     buttonUrl: '',
+    photoUrl: '',
   });
   const [adSending, setAdSending] = useState(false);
   const [adNotice, setAdNotice] = useState(null);
@@ -54,7 +55,7 @@ export default function BroadcastTab({
             ? `${data.message}\n🔄 ស្ថានភាព៖ កំពុងផ្សាយ... (Log #${data.logId})`
             : data.message,
         });
-        setAdForm({ title: '', message: '', targetGroup: 'ALL', buttonText: '', buttonUrl: '' });
+        setAdForm({ title: '', message: '', targetGroup: 'ALL', buttonText: '', buttonUrl: '', photoUrl: '' });
         onSent();
         onCloseSendModal();
       } else {
@@ -351,6 +352,22 @@ export default function BroadcastTab({
                     style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px' }}
                   />
                 </div>
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                  រូបភាពភ្ជាប់ (Photo URL - Optional)
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://example.com/banner.jpg"
+                  value={adForm.photoUrl}
+                  onChange={(e) => setAdForm({ ...adForm, photoUrl: e.target.value })}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px' }}
+                />
+                <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#888' }}>
+                  បើមាន សារនឹងផ្ញើជា Photo ជាមួយ Caption។
+                </p>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
