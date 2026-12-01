@@ -189,14 +189,15 @@ router.get('/list', requireAdminAuth, async (req, res) => {
 
     return res.json({
       success: true,
-      data: payments,
+      // Prisma Decimal ត្រូវបម្លែងជា Number ដើម្បីរក្សា API contract (JSON number មិនមែន string)
+      data: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
       pagination: buildPaginationMeta(page, limit, total),
       summary: {
         totalSuccess,
         paymentsToday,
         pendingToday,
         failedToday,
-        totalRevenue: Number((revenueAgg?._sum?.amount || 0).toFixed(2)),
+        totalRevenue: Number(Number(revenueAgg?._sum?.amount ?? 0).toFixed(2)),
       },
     });
   } catch (error) {

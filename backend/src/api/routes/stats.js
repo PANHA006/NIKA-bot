@@ -6,30 +6,47 @@ const router = Router();
 // GET /api/stats - ស្ថិតិទូទៅសម្រាប់ Dashboard Overview
 router.get('/', async (req, res) => {
   try {
-    const totalUsers = await prisma.user.count();
-    const totalThumbnails = await prisma.videoThumbnail.count();
-
-    // រាប់ User ដែល active ក្នុងរយៈពេល ២៤ ម៉ោងចុងក្រោយ
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const activeUsersToday = await prisma.user.count({
-      where: {
-        lastActive: {
-          gte: oneDayAgo,
+
+    const [
+      totalUsers,
+      totalThumbnails,
+      activeUsersToday,
+      vipSubscribers,
+      bannedUsers,
+      paymentAgg,
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.videoThumbnail.count(),
+      prisma.user.count({
+        where: {
+          lastActive: {
+            gte: oneDayAgo,
+          },
         },
-      },
-    });
+      }),
+      prisma.subscription.count({
+        where: { status: 'ACTIVE' },
+      }),
+      prisma.user.count({
+        where: { isBanned: true },
+      }),
+      prisma.payment.aggregate({
+        where: { status: 'SUCCESS' },
+        _sum: { amount: true },
+        _count: true,
+      }),
+    ]);
 
-    // ស្ថិតិសមាជិក VIP និងចំណូល
-    const vipSubscribers = await prisma.subscription.count({
-      where: { status: 'ACTIVE' },
-    });
-
-    const successfulPayments = await prisma.payment.findMany({
-      where: { status: 'SUCCESS' },
-      select: { amount: true },
-    });
-
-    const totalRevenue = successfulPayments.reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    // Prisma Decimal មិនអាច JSON.stringify ដោយផ្ទាល់បានទេ — ត្រូវបម្លែងជា Number
+    const totalRevenue = Number(paymentAgg._sum?.amount ?? 0);
+    const totalChannels = prisma.channel?.count
+      ? await prisma.channel.count({ where: { status: 'LIVE' } }).catch(() => 0)
+      : [
+          process.env.CHANNEL_ID,
+          process.env.SERVICE_CHANNEL_ID,
+          process.env.FREE_CHANNEL_ID,
+        ].filter((id) => typeof id === 'string' && id.trim().length > 0).length;
 
     res.json({
       success: true,
@@ -38,8 +55,10 @@ router.get('/', async (req, res) => {
         totalThumbnails,
         activeUsersToday,
         vipSubscribers,
+        bannedUsers,
+        totalChannels,
         totalRevenue: Number(totalRevenue.toFixed(2)),
-        totalPayments: successfulPayments.length,
+        totalPayments: paymentAgg._count || 0,
         databaseStatus: 'Connected',
         timestamp: new Date(),
       },

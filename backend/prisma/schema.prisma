@@ -12,6 +12,7 @@ model User {
   telegramId    String         @unique @map("telegram_id")
   name          String         @map("name")
   username      String?        @map("username")
+  isBanned      Boolean        @default(false) @map("is_banned")
   createdAt     DateTime       @default(now()) @map("created_at")
   updatedAt     DateTime       @updatedAt @map("updated_at")
   lastActive    DateTime       @default(now()) @map("last_active")
@@ -62,7 +63,7 @@ model Payment {
   id             Int       @id @default(autoincrement())
   orderId        String    @unique @map("order_id")
   userId         Int       @map("user_id")
-  amount         Float     @map("amount") // 1.00 ឬ 5.00
+  amount         Decimal   @db.Decimal(10, 2) @map("amount") // 1.00 ឬ 5.00 — ប្រើ Decimal ដើម្បីកុំឱ្យខុសលេខពេលបូកសរុប
   currency       String    @default("USD") @map("currency")
   planType       String    @map("plan_type") // "MONTHLY" ឬ "LIFETIME"
   status         String    @default("PENDING") @map("status") // "PENDING", "SUCCESS", "FAILED"
@@ -99,8 +100,25 @@ model VideoThumbnail {
   videoTitle     String   @map("video_title")
   videoThumbnail String   @map("video_thumbnail")
   description    String?  @map("description")
+  sendAs         String   @default("DOCUMENT") @map("send_as") // "DOCUMENT" ឬ "PHOTO"
+  sentPosts      Json?    @map("sent_posts") // [{ chatId, messageId, method, targetType }]
   createdAt      DateTime @default(now()) @map("create_at")
   updatedAt      DateTime @updatedAt @map("update_at")
 
   @@map("video_thumbnail")
+}
+
+model Channel {
+  id          Int      @id @default(autoincrement())
+  name        String   @map("name")
+  channelId   String   @unique @map("channel_id")
+  role        String   @default("BACKUP") @map("role") // "VIP", "SERVICE", "FREE", "BACKUP"
+  status      String   @default("LIVE") @map("status") // "LIVE", "BANNED"
+  isActive    Boolean  @default(true) @map("is_active")
+  description String?  @map("description")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([role, status])
+  @@map("channels")
 }
