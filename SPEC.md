@@ -366,7 +366,9 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 |---|:---:|---|---|
 | `BOT_TOKEN` | ✅ | — | ពី @BotFather |
 | `DATABASE_URL` | ✅ | — | `postgresql://...` |
-| `PORT` | | 5000 | API + bot រួមគ្នា |
+| `PORT` / `BACKEND_PORT` | | 5000 | API + bot (internal `PORT`, host `BACKEND_PORT`) |
+| `FRONTEND_PORT` | | 3000 | Admin Dashboard host port (Docker & Vite dev) |
+| `POSTGRES_PORT` | | 5432 | PostgreSQL host port (Docker) |
 | `CHANNEL_ID` | ✅ | `-1005691131194` (hardcode) | VIP Channel |
 | `SERVICE_CHANNEL_ID` | | `-1005971383525` (hardcode) | Channel វិក្កយបត្រ |
 | `FREE_CHANNEL_ID` | | `-1006016542925` (hardcode) | Channel វីដេអូឥតគិតថ្លៃ |
