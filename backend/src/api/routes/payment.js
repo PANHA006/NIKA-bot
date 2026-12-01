@@ -3,7 +3,6 @@ import { prisma } from '../../database/prisma.js';
 import {
   checkGatewayPaymentStatus,
   activateSubscription,
-  cleanupExpiredPayments,
 } from '../../services/paymentService.js';
 import {
   sendInviteLinkToUser,
@@ -136,8 +135,9 @@ router.post('/check', requireAdminAuth, async (req, res) => {
  */
 router.get('/list', requireAdminAuth, async (req, res) => {
   try {
-    await cleanupExpiredPayments().catch(() => {});
-
+    // ចំណាំ៖ មិនហៅ cleanupExpiredPayments() នៅទីនេះទេ
+    // Dashboard poll រៀងរាល់ 10s → បើហៅទីនេះ នឹងបង្កើត DB writes និងសារ Telegram ស្ទួន។
+    // Cleanup ត្រូវរត់តែក្នុង Timer តែមួយនៅ src/index.js (រាល់ ១ នាទី)។
     const { page, limit, skip, search } = parsePaginationParams(req.query);
     const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
 
