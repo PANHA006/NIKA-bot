@@ -2,7 +2,7 @@
 
 > **ឯកសារនេះជាការបញ្ជាក់អំពី "អ្វីនឹងត្រូវផ្លាស់ប្ដូរ" មុនពេលចាប់ផ្ដើមកូដ។**
 > យោងលើ `SPEC.md` §៩ (Findings F1–F26) · កាលបរិច្ឆេទ ០១ ធ្នូ ២០២៦
-> **ស្ថានភាព៖ P0 (F1–F3) ត្រូវបានអនុម័ត និងកែរួចរាល់ — មើល §៧ (Fix Log)។ P1/P2 រង់ចាំការអនុម័ត។**
+> **ស្ថានភាព៖ P0 (F1–F3) និង P1 (F4, F5, F6, F8, F10, F11) ត្រូវបានអនុម័ត និងកែរួចរាល់ — មើល §៧ (Fix Log)។ P2 រង់ចាំការអនុម័ត។**
 
 ---
 
@@ -443,9 +443,14 @@ Branch៖ `fix/p0-security` (បង្កើតចេញពី `feature-bot-comm
 | F1 | Webhook secret ជាចាំបាច់ + verify amount + 404 unknown order | `a33085e` | `api/routes/payment.js`, `tests/webhookSecurity.test.js`, `tests/auth.test.js` | +7 |
 | F2 | Atomic claim + `alreadyProcessed` | `d5b82ef` | `services/paymentService.js`, `api/routes/payment.js`, `handlers/commands/payment.js`, `tests/paymentIdempotency.test.js` | +4 |
 | F3 | ដក fallback QR ក្លែងក្លាយ + សារណែនាំ | `a9e05f9` | `services/paymentService.js`, `handlers/commands/payment.js`, `tests/paymentGatewayFailure.test.js` | +4 |
-| F1b | ចុះឯកសារ `PAYMENT_WEBHOOK_SECRET` + បន្ថែមទៅ docker-compose | (docs commit) | `.env.example`, `backend/.env.example`, `docker-compose.yml` | — |
+| F1b | ចុះឯកសារ `PAYMENT_WEBHOOK_SECRET` + បន្ថែមទៅ docker-compose | `733b9bc` | `.env.example`, `backend/.env.example`, `docker-compose.yml` | — |
+| F4 + F8 | Vite proxy → 5000 (`VITE_API_TARGET`), env examples ពេញលេញ, compose ផ្ញើ channel ids/CORS/TZ | `fd3ada5` | `vite.config.js`, `.env.example` ×2, `docker-compose.yml` | — |
+| F10 | `Payment.amount` → `Decimal(10,2)` + convert ជា JSON number | `adf26ab` | `schema.prisma`, `routes/stats.js`, `routes/payment.js`, `tests/moneyDecimal.test.js` | +3 |
+| F5 | `expireSubscriptions()` + timer រាល់ម៉ោង + query VIP គិត expireDate | `7a4c41f` | `services/paymentService.js`, `index.js`, `routes/stats.js`, `routes/users.js`, `tests/subscriptionExpiry.test.js` | +4 |
+| F6 | ដក cleanup ចេញពី `GET /api/payment/list` | `66cab6e` | `routes/payment.js`, `tests/paymentListNoCleanup.test.js` | +1 |
+| F11 | `express-rate-limit`: login 5/15min, API 300/min | `1b47ecc` | `api/server.js`, `package.json`, `tests/rateLimit.test.js` | +3 |
 
-**លទ្ធផលសាកល្បង៖** `npm test` → **96 tests / 21 suites — pass 100%** (ពី ៨១ មុនការកែ)។
+**លទ្ធផលសាកល្បង៖** `npm test` → **107 tests / 25 suites — pass 100%** (ពី ៨១ មុនការកែ)។ `vite build` ជោគជ័យ។
 
 ### ⚠️ ជំហានចាំបាច់មុន Deploy (ដោយសារ F1)
 

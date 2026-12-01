@@ -451,15 +451,17 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 `backend/src/services/paymentService.js:75-79` — បើ Gateway ខូច ប្រព័ន្ធបង្កើត QR ពី string `KHQR:LORNDAVID:ORDER:...` តាម `api.qrserver.com`។ User អាចស្កេន ហើយវានឹងបើក app ធនាគារ **ដោយគ្មានព័ត៌មានទូទាត់ត្រឹមត្រូវ** → បង់ប្រាក់ទៅគ្មានកន្លែង ឬច្រឡំ។
 **ដំណោះស្រាយ៖** បើ Gateway ខូច → **បដិសេធ** ការបង្កើតវិក្កយបត្រ + សារណែនាំទាក់ទង Admin។ ឬបង្ហាញ QR ពិតពី deeplink ដែល gateway ផ្ដល់។
 
-### 🟠 P1 — ខ្ពស់ (កែក្នុង sprint បន្ទាប់)
+### 🟠 P1 — ខ្ពស់ (កែក្នុង sprint បន្ទាប់) — ✅ បានកែ (លើកលែង F7, F9, F12)
 
-**F4. Vite dev proxy ខុស port** — `frontend-admin-dashboard/vite.config.js:8` ចង់ `localhost:5001` ប៉ុន្តែ backend រត់ `5000` → `npm run dev` មិនអាចហៅ API បាន។
+> ការកែ F4, F5, F6, F8, F10, F11 ត្រូវបានអនុវត្តនៅ branch `fix/p0-security` (commits `fd3ada5`, `adf26ab`, `7a4c41f`, `66cab6e`, `1b47ecc`)។ F7 (job queue), F9 (hardcoded channel IDs) និង F12 (token secret) នៅសល់។
 
-**F5. Subscription ផុតកំណត់មិន update status → ស្ថិតិ VIP ខុស**
+**F4. Vite dev proxy ខុស port** — ✅ **FIXED** — `frontend-admin-dashboard/vite.config.js:8` ចង់ `localhost:5001` ប៉ុន្តែ backend រត់ `5000` → `npm run dev` មិនអាចហៅ API បាន។
+
+**F5. Subscription ផុតកំណត់មិន update status → ស្ថិតិ VIP ខុស** — ✅ **FIXED**
 `backend/src/api/routes/stats.js:28-30` និង `users.js:24` រាប់តែ `status: 'ACTIVE'` ដោយមិនពិនិត្យ `expire_date`។ MONTHLY ដែលផុតកំណត់ហើយនៅតែ `ACTIVE` រហូតដល់ user ចុច `/mychannel` (lazy update)។ → `vipSubscribers`, `filter=VIP`, VIP conversion rate ខ្ពស់ជាងការពិត។
 **ដំណោះស្រាយ៖** Cron job (រាល់ម៉ោង) update `status='EXPIRED' where expire_date < now()` ឬបន្ថែម condition `expire_date > now()` ក្នុង query។
 
-**F6. `cleanupExpiredPayments()` រត់រាល់ dashboard poll**
+**F6. `cleanupExpiredPayments()` រត់រាល់ dashboard poll** — ✅ **FIXED**
 `backend/src/api/routes/payment.js:109` — Dashboard poll `/api/payment/list` រាល់ 10s → cleanup រត់ 6 ដង/នាទី ជំនួស 1 ដង/នាទី។ មានហានិភ័យផ្ញើសារ Telegram ស្ទួន និង load DB។
 **ដំណោះស្រាយ៖** ដកចេញពី route; ពឹងលើ timer ក្នុង `index.js` តែមួយ។
 
@@ -467,13 +469,13 @@ LIFETIME: ACTIVE (expire_date = NULL, អមតៈ)
 `broadcastService.js:66-85`, `channelService.js:587-642` — user 1,000 នាក់ × 50ms = 50 វិនាទី → HTTP timeout / Nginx 504។ គ្មាន retry ពេល Telegram 429។
 **ដំណោះស្រាយ៖** Job queue (BullMQ/pg-boss) + background worker + progress polling; ឬយ៉ាងហោចណាស់ return 202 + ធ្វើការក្នុង background។
 
-**F8. `backend/.env.example` ខ្វះ variables សំខាន់** — ខ្វះ `CHANNEL_ID`, `SERVICE_CHANNEL_ID`, `FREE_CHANNEL_ID`, `BACKUP_CHANNEL_ID`, `PAYMENT_GATEWAY_URL`, `GATEWAY_*`, `PAYMENT_WEBHOOK_SECRET`, `CORS_ORIGIN`។ អ្នកថ្មី clone មិនអាចដំណើរការបានត្រឹមត្រូវ។
+**F8. `backend/.env.example` ខ្វះ variables សំខាន់** — ✅ **FIXED** — ខ្វះ `CHANNEL_ID`, `SERVICE_CHANNEL_ID`, `FREE_CHANNEL_ID`, `BACKUP_CHANNEL_ID`, `PAYMENT_GATEWAY_URL`, `GATEWAY_*`, `PAYMENT_WEBHOOK_SECRET`, `CORS_ORIGIN`។ អ្នកថ្មី clone មិនអាចដំណើរការបានត្រឹមត្រូវ។
 
 **F9. Channel ID hardcode ក្នុងកូដ** — `channelService.js:6-8` (`-1005691131194`, `-1005971383525`, `-1006016542925`)។ បើ env ទទេ → ប្រព័ន្ធប្រើ channel ពិតរបស់អ្នកដទៃ។ គួរប្ដូរជា `null` + បង្ហាញ error ច្បាស់។
 
-**F10. ប្រាក់ប្រើ `Float`** — `schema.prisma:66` `amount Float` = double precision → ខុសគ្នា 0.01 ពេល aggregate។ គួរប្រើ `Decimal @db.Decimal(10,2)`។
+**F10. ប្រាក់ប្រើ `Float`** — ✅ **FIXED** — `schema.prisma:66` `amount Float` = double precision → ខុសគ្នា 0.01 ពេល aggregate។ គួរប្រើ `Decimal @db.Decimal(10,2)`។
 
-**F11. គ្មាន Rate Limiting លើ `/api/auth/login`** — brute force បាន។ បន្ថែម `express-rate-limit` (5 ដង/15 នាទី/IP)។
+**F11. គ្មាន Rate Limiting លើ `/api/auth/login`** — ✅ **FIXED** — brute force បាន។ បន្ថែម `express-rate-limit` (5 ដង/15 នាទី/IP)។
 
 **F12. `ADMIN_TOKEN_SECRET` fallback ជា random per-process** — `authService.js:3-10`។ Restart container → admin ត្រូវ login ថ្មីទាំងអស់ (ទទួលយកបាន ប៉ុន្តែគួរបង្ខំកំណត់ក្នុង production)។
 
