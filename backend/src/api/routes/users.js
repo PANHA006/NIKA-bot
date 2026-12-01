@@ -76,8 +76,13 @@ router.get('/', async (req, res) => {
 // GET /api/users/:id
 router.get('/:id', async (req, res) => {
   try {
+    const userId = Number(req.params.id);
+    if (!Number.isFinite(userId)) {
+      return res.status(400).json({ success: false, error: 'Invalid user ID' });
+    }
+
     const user = await prisma.user.findUnique({
-      where: { id: Number(req.params.id) },
+      where: { id: userId },
     });
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
