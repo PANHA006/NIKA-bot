@@ -10,6 +10,10 @@ import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQ
 import { broadcastAdMessage } from './services/broadcastService.js';
 import { postVideoToTargets } from './services/channelService.js';
 import {
+  linkDiscussionPostToVideo,
+  saveStorageMediaFromChannelPost,
+} from './services/episodeService.js';
+import {
   seedDefaultChannelsIfEmpty,
   loadActiveChannelsFromDb,
   checkAllChannelsHealth,
@@ -52,6 +56,34 @@ import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
 bot.use(loggerMiddleware);
+
+// ចាប់យក Auto-forwarded post ពី VIP Channel ទៅ Discussion Group ដើម្បីបាញ់ EP ចូល Comment
+bot.use(async (ctx, next) => {
+  if (
+    ctx.message?.is_automatic_forward &&
+    ctx.message?.forward_from_chat?.id &&
+    ctx.message?.forward_from_message_id
+  ) {
+    await linkDiscussionPostToVideo(
+      {
+        mainChannelId: ctx.message.forward_from_chat.id,
+        channelMessageId: ctx.message.forward_from_message_id,
+        discussionChatId: ctx.chat?.id,
+        discussionMessageId: ctx.message.message_id,
+      },
+      ctx.telegram
+    ).catch((err) => console.warn('⚠️ មិនអាចភ្ជាប់ Discussion thread:', err.message));
+    return;
+  }
+  return next();
+});
+
+// ចាប់យកវីដេអូដែល upload/forward ចូល Storage Channel (Database Storage)
+bot.on('channel_post', async (ctx) => {
+  await saveStorageMediaFromChannelPost(ctx.channelPost).catch((err) =>
+    console.warn('⚠️ មិនអាចរក្សាទុក Storage Media:', err.message)
+  );
+});
 
 // ២. ចុះឈ្មោះ Commands ទាំងអស់
 bot.start(startCommandHandler);

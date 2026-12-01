@@ -100,16 +100,54 @@ model BroadcastLog {
 }
 
 model VideoThumbnail {
-  id             Int      @id @default(autoincrement())
-  videoTitle     String   @map("video_title")
-  videoThumbnail String   @map("video_thumbnail")
-  description    String?  @map("description")
-  sendAs         String   @default("DOCUMENT") @map("send_as") // "DOCUMENT" ឬ "PHOTO"
-  sentPosts      Json?    @map("sent_posts") // [{ chatId, messageId, method, targetType }]
-  createdAt      DateTime @default(now()) @map("create_at")
-  updatedAt      DateTime @updatedAt @map("update_at")
+  id             Int            @id @default(autoincrement())
+  videoTitle     String         @map("video_title")
+  videoThumbnail String         @map("video_thumbnail")
+  description    String?        @map("description")
+  sendAs         String         @default("DOCUMENT") @map("send_as") // "DOCUMENT" ឬ "PHOTO"
+  sentPosts      Json?          @map("sent_posts") // [{ chatId, messageId, method, targetType, discussionChatId?, discussionMessageId? }]
+  episodes       VideoEpisode[]
+  createdAt      DateTime       @default(now()) @map("create_at")
+  updatedAt      DateTime       @updatedAt @map("update_at")
 
   @@map("video_thumbnail")
+}
+
+model VideoEpisode {
+  id               Int            @id @default(autoincrement())
+  videoId          Int            @map("video_id")
+  episodeNumber    Int            @map("episode_number")
+  title            String?        @map("title")
+  storageChannelId String         @map("storage_channel_id")
+  storageMessageId Int            @map("storage_message_id")
+  telegramFileId   String?        @map("telegram_file_id")
+  postedComments   Json?          @map("posted_comments") // [{ channelId, discussionChatId, discussionMessageId, commentMessageId }]
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  video            VideoThumbnail @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, episodeNumber])
+  @@index([videoId])
+  @@map("video_episodes")
+}
+
+model StorageMedia {
+  id           Int      @id @default(autoincrement())
+  channelId    String   @map("channel_id")
+  messageId    Int      @map("message_id")
+  fileId       String?  @map("file_id")
+  fileUniqueId String?  @map("file_unique_id")
+  mediaType    String   @default("VIDEO") @map("media_type") // "VIDEO", "DOCUMENT"
+  fileName     String?  @map("file_name")
+  caption      String?  @map("caption")
+  duration     Int?     @map("duration")
+  isAssigned   Boolean  @default(false) @map("is_assigned")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([channelId, messageId])
+  @@index([isAssigned, createdAt])
+  @@map("storage_media")
 }
 
 model Channel {

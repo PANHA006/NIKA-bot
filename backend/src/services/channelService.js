@@ -6,8 +6,10 @@ import { prisma } from '../database/prisma.js';
 let activeChannelId = process.env.CHANNEL_ID?.trim() || null;
 export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID?.trim() || null;
 export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID?.trim() || null;
+export const STORAGE_CHANNEL_ID = process.env.STORAGE_CHANNEL_ID?.trim() || null;
 let activeServiceChannelId = SERVICE_CHANNEL_ID;
 let activeFreeChannelId = FREE_CHANNEL_ID;
+let activeStorageChannelId = STORAGE_CHANNEL_ID;
 
 const publicInviteLinkCache = new Map();
 const channelDiscussionCache = new Map();
@@ -87,6 +89,7 @@ export const setActiveChannelId = (newChannelId) => {
 export const getActiveChannelId = () => activeChannelId;
 export const getActiveServiceChannelId = () => activeServiceChannelId;
 export const getActiveFreeChannelId = () => activeFreeChannelId;
+export const getActiveStorageChannelId = () => activeStorageChannelId;
 
 /**
  * Seed default channels from .env into the channels table if empty.
@@ -139,6 +142,17 @@ export const seedDefaultChannelsIfEmpty = async () => {
       });
     }
 
+    if (activeStorageChannelId) {
+      defaults.push({
+        name: 'NIKA Video Storage',
+        channelId: activeStorageChannelId,
+        role: 'STORAGE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់ផ្ទុកឯកសារវីដេអូ (Database Storage)',
+      });
+    }
+
     for (const ch of defaults) {
       await prisma.channel.upsert({
         where: { channelId: ch.channelId },
@@ -164,6 +178,7 @@ export const loadActiveChannelsFromDb = async () => {
       if (ch.role === 'VIP') activeChannelId = ch.channelId;
       if (ch.role === 'SERVICE') activeServiceChannelId = ch.channelId;
       if (ch.role === 'FREE') activeFreeChannelId = ch.channelId;
+      if (ch.role === 'STORAGE') activeStorageChannelId = ch.channelId;
     }
   } catch (err) {
     console.warn('⚠️ Could not load active channels from DB:', err.message);

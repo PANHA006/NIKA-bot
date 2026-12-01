@@ -163,6 +163,7 @@ export default function ChannelModal({
                 <option value="VIP">👑 VIP Channel</option>
                 <option value="SERVICE">🧾 SERVICE Receipt</option>
                 <option value="FREE">🎬 FREE Video</option>
+                <option value="STORAGE">🗄️ STORAGE (Video Database)</option>
               </select>
             </div>
 

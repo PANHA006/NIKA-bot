@@ -135,8 +135,9 @@ export function buildThumbnailPayload({
   description = '',
   sendAs = 'DOCUMENT',
   postTargets = { bot: true, free: true, vip: true, backup: true },
+  episodes,
 } = {}) {
-  return {
+  const payload = {
     videoTitle: String(videoTitle || '').trim(),
     videoThumbnail: String(videoThumbnail || '').trim(),
     description: typeof description === 'string' ? description.trim() : '',
@@ -148,6 +149,21 @@ export function buildThumbnailPayload({
       backup: Boolean(postTargets?.backup),
     },
   };
+
+  if (Array.isArray(episodes)) {
+    payload.episodes = episodes
+      .map((ep, idx) => ({
+        episodeNumber: Number(ep.episodeNumber) || idx + 1,
+        title: String(ep.title || '').trim(),
+        storageInput: String(ep.storageInput || '').trim(),
+        storageChannelId: ep.storageChannelId ? String(ep.storageChannelId).trim() : undefined,
+        storageMessageId: ep.storageMessageId ? Number(ep.storageMessageId) : undefined,
+        telegramFileId: ep.telegramFileId ? String(ep.telegramFileId).trim() : undefined,
+      }))
+      .filter((ep) => ep.storageInput || (ep.storageChannelId && ep.storageMessageId));
+  }
+
+  return payload;
 }
 
 /**

@@ -25,7 +25,9 @@ export default function ThumbnailsTab({
     description: '',
     sendAs: 'DOCUMENT',
     postTargets: { bot: true, free: true, vip: true, backup: true },
+    episodes: [],
   });
+  const [storageMedia, setStorageMedia] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [imageMode, setImageMode] = useState('url');
@@ -33,15 +35,35 @@ export default function ThumbnailsTab({
   useEffect(() => {
     if (!modalState.open) return;
     setNotice(null);
+    apiFetch('/api/thumbnails/storage-media', {}, { onUnauthorized })
+      .then((res) => (res.ok ? parseSafeJson(res) : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.data)) {
+          setStorageMedia(data.data);
+        }
+      })
+      .catch(() => {});
+
     if (isEdit && modalState.video) {
       const existingThumb = modalState.video.videoThumbnail || '';
       setImageMode(existingThumb.startsWith('data:image/') ? 'upload' : 'url');
+      const existingEps = Array.isArray(modalState.video.episodes)
+        ? modalState.video.episodes.map((ep) => ({
+            episodeNumber: ep.episodeNumber,
+            title: ep.title || `ភាគ ${ep.episodeNumber}`,
+            storageChannelId: ep.storageChannelId,
+            storageMessageId: ep.storageMessageId,
+            telegramFileId: ep.telegramFileId || '',
+            storageInput: String(ep.storageMessageId || ''),
+          }))
+        : [];
       setForm({
         videoTitle: modalState.video.videoTitle || '',
         videoThumbnail: existingThumb,
         description: modalState.video.description || '',
         sendAs: modalState.video.sendAs || 'DOCUMENT',
         postTargets: { bot: false, free: false, vip: false, backup: false },
+        episodes: existingEps,
       });
     } else {
       setImageMode('url');
@@ -51,9 +73,63 @@ export default function ThumbnailsTab({
         description: '',
         sendAs: 'DOCUMENT',
         postTargets: { bot: true, free: true, vip: true, backup: true },
+        episodes: [],
       });
     }
-  }, [modalState.open, isEdit, modalState.video]);
+  }, [modalState.open, isEdit, modalState.video, onUnauthorized]);
+
+  const handleAddEpisodeRow = () => {
+    setForm((prev) => {
+      const nextNum =
+        prev.episodes.length > 0
+          ? Math.max(...prev.episodes.map((e) => Number(e.episodeNumber) || 0)) + 1
+          : 1;
+      return {
+        ...prev,
+        episodes: [
+          ...prev.episodes,
+          { episodeNumber: nextNum, title: `ភាគ ${nextNum}`, storageInput: '' },
+        ],
+      };
+    });
+  };
+
+  const handleUpdateEpisodeRow = (idx, patch) => {
+    setForm((prev) => ({
+      ...prev,
+      episodes: prev.episodes.map((ep, i) => (i === idx ? { ...ep, ...patch } : ep)),
+    }));
+  };
+
+  const handleRemoveEpisodeRow = (idx) => {
+    setForm((prev) => ({
+      ...prev,
+      episodes: prev.episodes.filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handlePostEpisodeComments = async (video) => {
+    try {
+      const res = await apiFetch(
+        `/api/thumbnails/${video.id}/episodes/post-comments`,
+        { method: 'POST' },
+        { onUnauthorized }
+      );
+      const data = await parseSafeJson(res);
+      if (res.ok && data?.success) {
+        const r = data.result || {};
+        setNotice({
+          type: 'success',
+          text: `បានបង្ហោះ Comment EP៖ ជោគជ័យ ${r.postedCount || 0}, រំលង ${r.skippedCount || 0}, បរាជ័យ ${r.failedCount || 0}${r.reason ? ` (${r.reason})` : ''}`,
+        });
+        onCreated();
+      } else {
+        setNotice({ type: 'error', text: data?.error || 'មិនអាចបង្ហោះ Comment EP បានទេ' });
+      }
+    } catch {
+      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    }
+  };
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -250,13 +326,42 @@ export default function ThumbnailsTab({
                       />
                     </a>
                   </td>
-                  <td style={{ fontWeight: 600 }}>{t.videoTitle}</td>
+                  <td style={{ fontWeight: 600 }}>
+                    <div>{t.videoTitle}</div>
+                    {Array.isArray(t.episodes) && t.episodes.length > 0 && (
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          marginTop: '4px',
+                          fontSize: '11px',
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          backgroundColor: 'var(--primary-light)',
+                          color: 'var(--primary)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        🎞️ {t.episodes.length} EP
+                      </span>
+                    )}
+                  </td>
                   <td style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                     {t.description || '-'}
                   </td>
                   <td>{new Date(t.createdAt).toLocaleDateString('km-KH')}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
+                      {Array.isArray(t.episodes) && t.episodes.length > 0 && (
+                        <button
+                          type="button"
+                          className="mat-btn"
+                          title="Post EP Comments to VIP Discussion"
+                          onClick={() => handlePostEpisodeComments(t)}
+                          style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid var(--border-divider)', backgroundColor: '#eef2ff', color: '#4338ca' }}
+                        >
+                          💬
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="mat-btn"
@@ -446,6 +551,110 @@ export default function ThumbnailsTab({
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', fontFamily: 'inherit' }}
                 ></textarea>
+              </div>
+
+              {/* Episodes (Storage Channel -> VIP Comment) */}
+              <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      🎞️ ភាគវីដេអូ (Episodes — Storage Channel)
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                      ជ្រើសពី Storage Channel ឬ Paste Telegram Link (t.me/c/.../123) ដើម្បីឱ្យ Bot Comment ក្រោមវីដេអូ VIP
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="mat-btn"
+                    onClick={handleAddEpisodeRow}
+                    style={{ padding: '6px 10px', fontSize: '12px', backgroundColor: 'var(--primary)', color: '#fff', whiteSpace: 'nowrap' }}
+                  >
+                    + បន្ថែមភាគ (EP)
+                  </button>
+                </div>
+
+                {form.episodes.length === 0 ? (
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                    មិនទាន់មានភាគ (EP) ទេ — ចុច &quot;+ បន្ថែមភាគ&quot; បើវីដេអូនេះមានច្រើនភាគ។
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {form.episodes.map((ep, idx) => (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 1.4fr 34px', gap: '6px', alignItems: 'center' }}>
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="EP"
+                          value={ep.episodeNumber}
+                          onChange={(e) => handleUpdateEpisodeRow(idx, { episodeNumber: Number(e.target.value) })}
+                          style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '13px' }}
+                        />
+                        <input
+                          type="text"
+                          placeholder="ឈ្មោះភាគ (ឧ. ភាគ ១)"
+                          value={ep.title}
+                          onChange={(e) => handleUpdateEpisodeRow(idx, { title: e.target.value })}
+                          style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '13px' }}
+                        />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {storageMedia.length > 0 && (
+                            <select
+                              value={
+                                storageMedia.some(
+                                  (m) => String(m.messageId) === String(ep.storageInput)
+                                )
+                                  ? String(ep.storageInput)
+                                  : ''
+                              }
+                              onChange={(e) => {
+                                const msgId = e.target.value;
+                                const picked = storageMedia.find((m) => String(m.messageId) === msgId);
+                                if (picked) {
+                                  handleUpdateEpisodeRow(idx, {
+                                    storageInput: String(picked.messageId),
+                                    storageChannelId: picked.channelId,
+                                    storageMessageId: picked.messageId,
+                                    telegramFileId: picked.fileId || '',
+                                  });
+                                }
+                              }}
+                              style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '12px', backgroundColor: '#fff' }}
+                            >
+                              <option value="">-- ជ្រើសពី Storage --</option>
+                              {storageMedia.map((m) => (
+                                <option key={`${m.channelId}-${m.messageId}`} value={String(m.messageId)}>
+                                  #{m.messageId} {m.caption || m.fileName || m.mediaType}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          <input
+                            type="text"
+                            placeholder="Link ឬ Msg ID (ឧ. 45 ឬ https://t.me/c/.../45)"
+                            value={ep.storageInput}
+                            onChange={(e) =>
+                              handleUpdateEpisodeRow(idx, {
+                                storageInput: e.target.value,
+                                storageChannelId: undefined,
+                                storageMessageId: undefined,
+                              })
+                            }
+                            style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '12px' }}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveEpisodeRow(idx)}
+                          title="លុបភាគ"
+                          style={{ padding: '6px', borderRadius: '6px', border: 'none', backgroundColor: '#fee2e2', color: '#b91c1c', cursor: 'pointer' }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {!isEdit && (

@@ -8,6 +8,10 @@ import {
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
 import { uploadDataUrlToObjectStorage } from '../../services/storageService.js';
+import {
+  postPendingEpisodesToDiscussion,
+  syncEpisodesForVideo,
+} from '../../services/episodeService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
@@ -39,6 +43,11 @@ router.get('/', async (req, res) => {
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
+        include: {
+          episodes: {
+            orderBy: { episodeNumber: 'asc' },
+          },
+        },
       }),
       prisma.videoThumbnail.count({ where }),
       prisma.videoThumbnail.count(),
@@ -57,6 +66,19 @@ router.get('/', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// GET /api/thumbnails/storage-media - ទាញបញ្ជីវីដេអូពី Storage Channel
+router.get('/storage-media', async (req, res) => {
+  try {
+    const items = await prisma.storageMedia.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return res.json({ success: true, data: items });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -80,6 +102,10 @@ router.post('/', async (req, res) => {
       videoThumbnail: resolvedThumbnail,
       description,
     });
+
+    const episodes = Array.isArray(req.body.episodes) && req.body.episodes.length > 0
+      ? await syncEpisodesForVideo(record.id, req.body.episodes)
+      : [];
 
     const targets = req.body.postTargets
       ? {
@@ -155,12 +181,25 @@ router.post('/', async (req, res) => {
     const channelPosted = postResult.postedChannels.length > 0;
     res.status(201).json({
       success: true,
-      data: record,
+      data: { ...record, episodes },
       channelPosted,
       postResult,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// GET /api/thumbnails/storage-media - ទាញបញ្ជីវីដេអូពី Storage Channel
+router.get('/storage-media', async (req, res) => {
+  try {
+    const items = await prisma.storageMedia.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return res.json({ success: true, data: items });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 
@@ -196,6 +235,10 @@ router.put('/:id', async (req, res) => {
       },
     });
 
+    const episodes = Array.isArray(req.body?.episodes)
+      ? await syncEpisodesForVideo(id, req.body.episodes)
+      : undefined;
+
     const mediaChanged = cleanUrl !== existing.videoThumbnail;
     const telegramSync = await updateTelegramVideoPosts({
       sentPosts: existing.sentPosts || [],
@@ -205,7 +248,42 @@ router.put('/:id', async (req, res) => {
       mediaChanged,
     });
 
-    return res.json({ success: true, data: updated, telegramSync });
+    return res.json({
+      success: true,
+      data: episodes ? { ...updated, episodes } : updated,
+      telegramSync,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/thumbnails/:id/episodes/post-comments - បាញ់ EP ដែលមិនទាន់ Comment ចូល VIP Discussion Thread
+router.post('/:id/episodes/post-comments', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail ID' });
+    }
+    const result = await postPendingEpisodesToDiscussion(id);
+    return res.json({ success: true, result });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// DELETE /api/thumbnails/:id/episodes/:epId - លុប Episode
+router.delete('/:id/episodes/:epId', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const epId = Number(req.params.epId);
+    if (!Number.isFinite(id) || !Number.isFinite(epId)) {
+      return res.status(400).json({ success: false, error: 'Invalid ID' });
+    }
+    await prisma.videoEpisode.deleteMany({
+      where: { id: epId, videoId: id },
+    });
+    return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }

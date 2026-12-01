@@ -12,7 +12,7 @@ import {
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
-const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP']);
+const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP', 'STORAGE']);
 const VALID_STATUSES = new Set(['LIVE', 'BANNED']);
 
 // GET /api/channels - ទាញយកបញ្ជី Channels និង Summary (Total, Live, Banned)
@@ -102,7 +102,7 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID គឺចាំបាច់' });
     }
     if (!VALID_ROLES.has(cleanRole)) {
-      return res.status(400).json({ success: false, error: 'Role មិនត្រឹមត្រូវ (VIP, SERVICE, FREE, BACKUP)' });
+      return res.status(400).json({ success: false, error: 'Role មិនត្រឹមត្រូវ (VIP, SERVICE, FREE, BACKUP, STORAGE)' });
     }
     if (!VALID_STATUSES.has(cleanStatus)) {
       return res.status(400).json({ success: false, error: 'Status មិនត្រឹមត្រូវ (LIVE, BANNED)' });
