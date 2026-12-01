@@ -160,6 +160,7 @@ const launchBot = async () => {
       },
       onVideoPost: async (payload) => {
         const result = await postVideoToTargets({
+          thumbnailId: payload.thumbnailId,
           videoTitle: payload.videoTitle,
           videoThumbnail: payload.videoThumbnail,
           description: payload.description,

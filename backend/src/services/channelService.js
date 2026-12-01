@@ -603,6 +603,7 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
  */
 export const postVideoToTargets = async (
   {
+    thumbnailId = null,
     videoTitle,
     videoThumbnail,
     description,
@@ -669,11 +670,22 @@ export const postVideoToTargets = async (
             messageId: res.messageId,
             method: res.method,
             targetType: 'channel',
+            role: target.role,
           });
         }
       } else {
         failedChannels.push(target.role);
       }
+    }
+
+    // រក្សាទុក sentPosts ភ្លាមៗមុនពេលផ្ញើ DM ទៅ Bot Users ដើម្បីឱ្យ Discussion auto-forward ចាប់ទាន់
+    if (thumbnailId && sentPosts.length > 0 && prisma.videoThumbnail?.update) {
+      await prisma.videoThumbnail
+        .update({
+          where: { id: Number(thumbnailId) },
+          data: { sendAs, sentPosts },
+        })
+        .catch(() => {});
     }
   }
 

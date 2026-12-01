@@ -84,7 +84,12 @@ describe('Video Episodes & Storage Channel', () => {
     prisma.channel = {
       findFirst: async () => ({ channelId: '-100999888777' }),
     };
+    let deletedWhere = null;
     prisma.videoEpisode = {
+      deleteMany: async ({ where }) => {
+        deletedWhere = where;
+        return { count: 0 };
+      },
       upsert: async (args) => {
         epUpserts.push(args.create);
         return { id: epUpserts.length, ...args.create };
@@ -108,6 +113,7 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(epUpserts[1].storageChannelId, '-100999888777');
     assert.equal(epUpserts[1].storageMessageId, 102);
     assert.equal(mediaUpdates.length, 2);
+    assert.deepEqual(deletedWhere, { videoId: 7, episodeNumber: { notIn: [1, 2] } });
   });
 
   it('links VIP auto-forward discussion thread and posts pending episodes as comments', async () => {
@@ -146,7 +152,7 @@ describe('Video Episodes & Storage Channel', () => {
           id: 5,
           videoTitle: 'រឿងភាគ ២០២៦',
           sentPosts: [
-            { chatId: '-1005691131194', messageId: 100, method: 'document', targetType: 'VIP' },
+            { chatId: '-1005691131194', messageId: 100, method: 'document', targetType: 'channel', role: 'VIP' },
           ],
         },
       ],

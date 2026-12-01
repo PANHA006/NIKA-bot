@@ -1,7 +1,15 @@
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
-import { getActiveStorageChannelId } from './channelService.js';
+import { getActiveChannelId, getActiveStorageChannelId } from './channelService.js';
+
+const isVipSentPost = (post, vipChannelId) =>
+  Boolean(
+    post &&
+      (post.role === 'VIP' ||
+        post.targetType === 'VIP' ||
+        (vipChannelId && String(post.chatId) === String(vipChannelId)))
+  );
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -154,6 +162,15 @@ export const syncEpisodesForVideo = async (videoId, episodesInput = []) => {
     });
   }
 
+  if (prisma.videoEpisode?.deleteMany) {
+    await prisma.videoEpisode.deleteMany({
+      where:
+        usedNumbers.size > 0
+          ? { videoId: Number(videoId), episodeNumber: { notIn: Array.from(usedNumbers) } }
+          : { videoId: Number(videoId) },
+    });
+  }
+
   const results = [];
   for (const ep of normalized) {
     const saved = await prisma.videoEpisode.upsert({
@@ -209,8 +226,9 @@ export const postPendingEpisodesToDiscussion = async (
   }
 
   const sentPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
+  const vipChannelId = getActiveChannelId();
   const vipThread = sentPosts.find(
-    (p) => p?.targetType === 'VIP' && p?.discussionChatId && p?.discussionMessageId
+    (p) => isVipSentPost(p, vipChannelId) && p?.discussionChatId && p?.discussionMessageId
   );
 
   if (!vipThread) {
@@ -301,11 +319,12 @@ export const linkDiscussionPostToVideo = async (
     take: 50,
   });
 
+  const vipChannelId = getActiveChannelId();
   const matchedVideo = recentVideos.find((v) => {
     const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
     return posts.some(
       (p) =>
-        p?.targetType === 'VIP' &&
+        isVipSentPost(p, vipChannelId) &&
         String(p.chatId) === String(mainChannelId) &&
         Number(p.messageId) === Number(channelMessageId)
     );
@@ -315,7 +334,7 @@ export const linkDiscussionPostToVideo = async (
 
   const updatedPosts = (Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : []).map(
     (p) =>
-      p?.targetType === 'VIP' &&
+      isVipSentPost(p, vipChannelId) &&
       String(p.chatId) === String(mainChannelId) &&
       Number(p.messageId) === Number(channelMessageId)
         ? {

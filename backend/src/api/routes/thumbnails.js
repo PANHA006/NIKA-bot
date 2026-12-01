@@ -158,8 +158,9 @@ router.post('/', async (req, res) => {
 
     const postResult = anyTargetSelected
       ? await postVideoToTargets({
+          thumbnailId: record.id,
           videoTitle,
-          videoThumbnail,
+          videoThumbnail: resolvedThumbnail,
           description,
           sendAs: normalizedSendAs,
           targets,
