@@ -61,3 +61,29 @@ npm install
 npm run dev
 ```
 *(បើកមើល Dashboard លើ `http://localhost:3000`)*
+
+---
+
+### 🗄️ Database Migrations (Prisma)
+
+គម្រោងនេះប្រើ **Prisma Migrate** (មិនមែន `db push` ទេ) ដើម្បីឱ្យការផ្លាស់ប្ដូរ Schema មានប្រវត្តិ និងអាចរមៀលត្រឡប់បាន។
+
+**នៅ Local (បង្កើត migration ថ្មី):**
+```bash
+cd backend
+npx prisma migrate dev --name add_my_field   # កែ schema → បង្កើត SQL + អនុវត្ត
+npx prisma migrate status                    # ពិនិត្យស្ថានភាព
+```
+
+**នៅ Production (Docker):**
+```bash
+docker compose up -d --build backend        # CMD រត់ `prisma migrate deploy` ស្វ័យប្រវត្តិ
+```
+
+**⚠️ បើ Database មានស្រាប់** (បង្កើតពី `prisma db push` ជំនាន់ចាស់) ត្រូវ **Baseline** ម្ដងគត់ ដើម្បីកុំឱ្យ migrate បង្កើត table ស្ទួន៖
+```bash
+docker compose exec backend npx prisma migrate resolve --applied 20261201100000_init
+```
+
+> កុំកែឯកសារក្នុង `prisma/migrations/` ដោយដៃ — បង្កើតថ្មីតាមរយៈ `migrate dev` ជានិច្ច។
+
