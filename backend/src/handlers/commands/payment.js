@@ -168,6 +168,25 @@ export const createSelectPlanHandler = ({
       });
 
       if (!invoiceResult.success) {
+        // ⚠️ Gateway ខូច — បង្ហាញសារណែនាំច្បាស់លាស់ ជំនួសការផ្ញើ QR ក្លែងក្លាយ
+        if (invoiceResult.errorCode === 'PAYMENT_GATEWAY_UNAVAILABLE') {
+          return ctx.reply(
+            `⚠️ <b>ប្រព័ន្ធទូទាត់កំពុងជួបបញ្ហាបច្ចេកទេស</b>\n\n` +
+            `<blockquote>` +
+            `សូមព្យាយាមម្ដងទៀតក្នុងរយៈពេលប៉ុន្មាននាទី\n` +
+            `ឬទាក់ទង Admin ដោយផ្ទាល់ ដើម្បីទទួលការណែនាំ` +
+            `</blockquote>\n\n` +
+            `👉 <i>គ្មានការកាត់ប្រាក់ណាមួយបានកើតឡើងឡើយ។</i>`,
+            {
+              parse_mode: 'HTML',
+              ...Markup.inlineKeyboard([
+                [Markup.button.callback('🔄 ព្យាយាមម្ដងទៀត', `pay_plan:${planType}`)],
+                [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
+              ]),
+            }
+          );
+        }
+
         return ctx.reply(`❌ បរាជ័យក្នុងការបង្កើត KHQR៖ ${invoiceResult.error}`);
       }
 

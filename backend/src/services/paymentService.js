@@ -71,11 +71,21 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
       console.warn('⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ:', apiErr.message);
     }
 
-    // ក្នុងករណី API ជួបបញ្ហាជាយថាហេតុ (Fallback QR)
+    // ❌ បើ Gateway មិនផ្ដល់ QR ពិត ➜ បដិសេធ (ហាមបង្កើត QR ក្លែងក្លាយដែលស្កេនមិនបាន)
     if (!qrImage) {
-      const fallbackPayload = `KHQR:LORNDAVID:ORDER:${orderId}:AMOUNT:${amount.toFixed(2)}:USD`;
-      qrString = fallbackPayload;
-      qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=350x350&data=${encodeURIComponent(fallbackPayload)}`;
+      await prisma.payment
+        .update({
+          where: { id: payment.id },
+          data: { status: 'FAILED' },
+        })
+        .catch((err) => console.warn('⚠️ មិនអាចកត់ត្រា Payment ជា FAILED:', err.message));
+
+      console.error(`❌ Gateway មិនផ្ដល់ KHQR សម្រាប់ ${orderId} — បដិសេធវិក្កយបត្រ`);
+      return {
+        success: false,
+        errorCode: 'PAYMENT_GATEWAY_UNAVAILABLE',
+        error: 'មិនអាចបង្កើត KHQR បានទេ — Payment Gateway មិនឆ្លើយតប',
+      };
     }
 
     // ធ្វើបច្ចុប្បន្នភាពទិន្នន័យ MD5 និង QR ក្នុង Database
