@@ -5,6 +5,7 @@ import { loggerMiddleware } from './middlewares/logger.js';
 import { startApiServer } from './api/server.js';
 import { KEYBOARD_BUTTONS } from './config/keyboards.js';
 import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentService.js';
+import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
 import { broadcastAdMessage } from './services/broadcastService.js';
 import { postVideoToTargets } from './services/channelService.js';
@@ -162,6 +163,11 @@ const launchBot = async () => {
       expireSubscriptions();
     }, 60 * 60 * 1000);
     expiryTimer.unref();
+
+    // 🔔 រំលឹក User ដែលកញ្ចប់ MONTHLY នឹងផុតកំណត់ (រៀងរាល់ថ្ងៃ ម៉ោង ៩:០០)
+    if (String(process.env.SUBSCRIPTION_REMINDER_ENABLED ?? 'true').toLowerCase() !== 'false') {
+      startExpiryReminderCron({ hour: Number(process.env.SUBSCRIPTION_REMINDER_HOUR) || 9 });
+    }
 
     console.log('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
     await registerBotMenuCommands(bot);

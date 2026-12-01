@@ -49,6 +49,7 @@ model Subscription {
   status     String    @default("ACTIVE") @map("status") // "ACTIVE", "EXPIRED", "CANCELLED"
   startDate  DateTime  @default(now()) @map("start_date")
   expireDate DateTime? @map("expire_date") // null ប្រសិនបើជា LIFETIME
+  renewalRemindedAt DateTime? @map("renewal_reminded_at") // F19 — កាលបរិច្ឆេទផ្ញើការរំលឹកចុងក្រោយ
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
