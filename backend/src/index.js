@@ -4,6 +4,12 @@ import { registerBotMenuCommands } from './config/commands.js';
 import { loggerMiddleware } from './middlewares/logger.js';
 import { startApiServer } from './api/server.js';
 import { KEYBOARD_BUTTONS } from './config/keyboards.js';
+import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentService.js';
+import {
+  seedDefaultChannelsIfEmpty,
+  loadActiveChannelsFromDb,
+  checkAllChannelsHealth,
+} from './services/channelService.js';
 
 // Import Handlers
 import {
@@ -26,6 +32,9 @@ import { profileCommandHandler } from './handlers/commands/profile.js';
 import {
   videoThumbnailCommandHandler,
   videoThumbnailButtonHandler,
+  videoPageHandler,
+  videoViewHandler,
+  videoBackHandler,
 } from './handlers/commands/videoThumbnail.js';
 import {
   paymentCommandHandler,
@@ -60,6 +69,10 @@ bot.action('btn_check_sub', checkSubscriptionButtonHandler);
 bot.action('btn_view_plans', paymentCommandHandler);
 bot.action('btn_thumb_yt', videoThumbnailButtonHandler);
 bot.action('btn_thumb_help', videoThumbnailButtonHandler);
+bot.action(/^vid_page:(\d+)$/, videoPageHandler);
+bot.action(/^vid_view:(\d+):(\d+)$/, videoViewHandler);
+bot.action(/^vid_back:(\d+)$/, videoBackHandler);
+bot.action('vid_noop', (ctx) => ctx.answerCbQuery());
 bot.action('btn_pay_admin', paymentAdminHandler);
 
 // Callback Handlers សម្រាប់ជ្រើសរើស Plan និងផ្ទៀងផ្ទាត់ការបង់ប្រាក់
@@ -95,10 +108,31 @@ const launchBot = async () => {
   try {
     console.log('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
     await connectDatabase();
+    await seedDefaultChannelsIfEmpty();
+    await loadActiveChannelsFromDb();
+    await checkAllChannelsHealth();
+    const channelHealthTimer = setInterval(() => {
+      checkAllChannelsHealth();
+    }, 5 * 60 * 1000);
+    channelHealthTimer.unref();
 
     // ដំណើរការ REST API សម្រាប់ Admin Dashboard
     const apiPort = process.env.PORT || 5000;
     startApiServer(apiPort);
+
+    // ពិនិត្យ និងសម្អាត Payment ដែលផុតកំណត់ពេលចាប់ផ្ដើម និងរៀងរាល់ ១ នាទីម្ដង
+    await cleanupExpiredPayments();
+    const cleanupTimer = setInterval(() => {
+      cleanupExpiredPayments();
+    }, 60 * 1000);
+    cleanupTimer.unref();
+
+    // កត់ត្រា Subscription ដែលផុតកំណត់ជា EXPIRED រៀងរាល់ ១ ម៉ោង (ដើម្បីឱ្យស្ថិតិ VIP ត្រឹមត្រូវ)
+    await expireSubscriptions();
+    const expiryTimer = setInterval(() => {
+      expireSubscriptions();
+    }, 60 * 60 * 1000);
+    expiryTimer.unref();
 
     console.log('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
     await registerBotMenuCommands(bot);

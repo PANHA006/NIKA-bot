@@ -6,7 +6,8 @@ const router = Router();
 // GET /api/stats - ស្ថិតិទូទៅសម្រាប់ Dashboard Overview
 router.get('/', async (req, res) => {
   try {
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const now = new Date();
+    const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const [
       totalUsers,
@@ -26,7 +27,11 @@ router.get('/', async (req, res) => {
         },
       }),
       prisma.subscription.count({
-        where: { status: 'ACTIVE' },
+        where: {
+          status: 'ACTIVE',
+          // MONTHLY ដែលផុតកំណត់ហើយ មិនត្រូវរាប់ជា VIP ទេ
+          OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+        },
       }),
       prisma.user.count({
         where: { isBanned: true },

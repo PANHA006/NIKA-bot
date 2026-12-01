@@ -1,18 +1,72 @@
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
+import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
-// GET /api/users - ទាញយកបញ្ជីអ្នកប្រើប្រាស់ទាំងអស់
+// GET /api/users - ទាញយកបញ្ជីអ្នកប្រើប្រាស់ដោយគាំទ្រ Pagination, Search និង Filter (ALL, VIP, ACTIVE)
 router.get('/', async (req, res) => {
   try {
-    const users = await prisma.user.findMany({
-      orderBy: { createdAt: 'desc' },
+    const { page, limit, skip, search } = parsePaginationParams(req.query);
+    const filter = typeof req.query.filter === 'string' ? req.query.filter.trim().toUpperCase() : 'ALL';
+    const now = new Date();
+
+    const where = {};
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { username: { contains: search, mode: 'insensitive' } },
+        { telegramId: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    if (filter === 'VIP') {
+      // VIP = ACTIVE ហើយ (LIFETIME ឬ expire_date នៅអនាគត) — មិនរាប់ MONTHLY ដែលផុតកំណត់
+      where.subscriptions = {
+        some: {
+          status: 'ACTIVE',
+          OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+        },
+      };
+    } else if (filter === 'ACTIVE') {
+      where.lastActive = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+    } else if (filter === 'BANNED') {
+      where.isBanned = true;
+    }
+
+    const [rawUsers, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          subscriptions: {
+            where: { status: 'ACTIVE' },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+            select: { planType: true, expireDate: true },
+          },
+        },
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    const users = rawUsers.map((u) => {
+      const activeSub = u.subscriptions?.[0] || null;
+      return {
+        ...u,
+        vipPlan: activeSub?.planType || null,
+        vipExpireDate: activeSub?.expireDate || null,
+      };
     });
+
     res.json({
       success: true,
       count: users.length,
       data: users,
+      pagination: buildPaginationMeta(page, limit, total),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -31,6 +85,144 @@ router.get('/:id', async (req, res) => {
     res.json({ success: true, data: user });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// POST /api/users - បង្កើត User ថ្មីពី Admin Dashboard
+router.post('/', async (req, res) => {
+  try {
+    const { telegramId, name, username, planType = 'NONE', isBanned = false } = req.body || {};
+    const cleanTelegramId = String(telegramId || '').trim();
+    const cleanName = String(name || '').trim();
+    const cleanUsername = username ? String(username).trim().replace(/^@+/, '') : null;
+    const normalizedPlan = String(planType || 'NONE').trim().toUpperCase();
+
+    if (!cleanTelegramId || !cleanName) {
+      return res.status(400).json({
+        success: false,
+        error: 'Telegram ID និង ឈ្មោះ (Name) គឺចាំបាច់',
+      });
+    }
+
+    const existing = await prisma.user.findUnique({
+      where: { telegramId: cleanTelegramId },
+    });
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        error: 'Telegram ID នេះមានក្នុងប្រព័ន្ធរួចហើយ',
+      });
+    }
+
+    const created = await prisma.user.create({
+      data: {
+        telegramId: cleanTelegramId,
+        name: cleanName,
+        username: cleanUsername || null,
+        isBanned: Boolean(isBanned),
+      },
+    });
+
+    if (normalizedPlan === 'MONTHLY' || normalizedPlan === 'LIFETIME') {
+      await prisma.subscription.create({
+        data: {
+          userId: created.id,
+          planType: normalizedPlan,
+          status: 'ACTIVE',
+          expireDate: normalizedPlan === 'MONTHLY' ? new Date(Date.now() + THIRTY_DAYS_MS) : null,
+        },
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...created,
+        vipPlan: normalizedPlan === 'MONTHLY' || normalizedPlan === 'LIFETIME' ? normalizedPlan : null,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// PUT /api/users/:id - កែប្រែព័ត៌មាន User និង VIP Plan
+router.put('/:id', async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isFinite(userId)) {
+      return res.status(400).json({ success: false, error: 'Invalid user ID' });
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ User នេះទេ' });
+    }
+
+    const { name, username, planType, isBanned } = req.body || {};
+    const cleanName = name !== undefined ? String(name).trim() : existing.name;
+    if (!cleanName) {
+      return res.status(400).json({ success: false, error: 'ឈ្មោះ (Name) មិនអាចទទេបានទេ' });
+    }
+
+    const cleanUsername =
+      username !== undefined
+        ? String(username).trim().replace(/^@+/, '') || null
+        : existing.username;
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        name: cleanName,
+        username: cleanUsername,
+        ...(isBanned !== undefined ? { isBanned: Boolean(isBanned) } : {}),
+      },
+    });
+
+    if (planType !== undefined) {
+      const normalizedPlan = String(planType).trim().toUpperCase();
+      if (normalizedPlan === 'NONE') {
+        await prisma.subscription.updateMany({
+          where: { userId, status: 'ACTIVE' },
+          data: { status: 'CANCELLED' },
+        });
+      } else if (normalizedPlan === 'MONTHLY' || normalizedPlan === 'LIFETIME') {
+        await prisma.subscription.updateMany({
+          where: { userId, status: 'ACTIVE' },
+          data: { status: 'CANCELLED' },
+        });
+        await prisma.subscription.create({
+          data: {
+            userId,
+            planType: normalizedPlan,
+            status: 'ACTIVE',
+            expireDate: normalizedPlan === 'MONTHLY' ? new Date(Date.now() + THIRTY_DAYS_MS) : null,
+          },
+        });
+      }
+    }
+
+    return res.json({ success: true, data: updated });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// DELETE /api/users/:id - លុប User
+router.delete('/:id', async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isFinite(userId)) {
+      return res.status(400).json({ success: false, error: 'Invalid user ID' });
+    }
+    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ User នេះទេ' });
+    }
+    await prisma.user.delete({ where: { id: userId } });
+    return res.json({ success: true, message: 'បានលុប User ជោគជ័យ' });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 

@@ -335,6 +335,35 @@ export const checkUserActiveSubscription = async (telegramId) => {
 };
 
 /**
+ * កត់ត្រា Subscription ដែលផុតកំណត់ហើយជា EXPIRED
+ * ត្រូវរត់ជា Cron ដើម្បីឱ្យស្ថិតិ VIP និង Filter ត្រឹមត្រូវ (មិនពឹងលើ Lazy Update ពេល User ចុច)
+ * @param {object} [options]
+ * @param {Date} [options.now]
+ * @returns {Promise<{ expiredCount: number }>}
+ */
+export const expireSubscriptions = async ({ now = new Date() } = {}) => {
+  try {
+    const result = await prisma.subscription.updateMany({
+      where: {
+        status: 'ACTIVE',
+        planType: 'MONTHLY',
+        expireDate: { lt: now },
+      },
+      data: { status: 'EXPIRED' },
+    });
+
+    if (result.count > 0) {
+      console.log(`⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន ${result.count} ជា EXPIRED`);
+    }
+
+    return { expiredCount: result.count ?? 0 };
+  } catch (error) {
+    console.error('❌ Error expiring subscriptions:', error.message);
+    return { expiredCount: 0 };
+  }
+};
+
+/**
  * ផ្ញើសារជូនដំណឹងតាម Telegram Bot ទៅកាន់ User ពេលការបង់ប្រាក់ផុតកំណត់ (FAILED)
  */
 export const sendPaymentFailedNotification = async (telegramId, payment) => {
