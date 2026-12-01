@@ -54,7 +54,7 @@ describe('Payment lifecycle: Pending->Failed (15m), Failed cleanup (24h), and Bo
     );
   });
 
-  it('cleanupExpiredPayments marks >15m PENDING as FAILED, notifies users, and deletes FAILED after end of day', async () => {
+  it('cleanupExpiredPayments marks >15m PENDING as FAILED, notifies users, and deletes FAILED older than the retention window', async () => {
     const nowMs = 1_700_000_000_000;
     let updatedArgs = null;
     let deletedArgs = null;
@@ -100,12 +100,42 @@ describe('Payment lifecycle: Pending->Failed (15m), Failed cleanup (24h), and Bo
     assert.deepEqual(stateUpdatedArgs.where.pendingOrderId, { in: ['INV-OLD-1'] });
     assert.equal(notified.length, 1);
     assert.equal(notified[0].telegramId, '7218162967');
-    const expectedStartOfToday = new Date(nowMs);
-    expectedStartOfToday.setHours(0, 0, 0, 0);
+    const expectedCutoff = new Date(nowMs - 90 * 24 * 60 * 60 * 1000);
     assert.equal(deletedArgs.where.status, 'FAILED');
+    assert.equal(deletedArgs.where.createdAt.lt.getTime(), expectedCutoff.getTime());
+
+    // F18 — FAILED payment ដែលបង្កើតថ្ងៃនេះ ត្រូវរក្សាទុក (មិនលុបទេ)
+    assert.ok(
+      deletedArgs.where.createdAt.lt.getTime() < nowMs - 24 * 60 * 60 * 1000,
+      'retention cutoff must keep at least a full day of audit history'
+    );
+  });
+
+  it('F18 — honours PAYMENT_FAILED_RETENTION_DAYS and never deletes recent FAILED payments', async () => {
+    const nowMs = 1_700_000_000_000;
+    const originalRetention = process.env.PAYMENT_FAILED_RETENTION_DAYS;
+    process.env.PAYMENT_FAILED_RETENTION_DAYS = '30';
+
+    let deletedArgs = null;
+    prisma.payment = {
+      findMany: async () => [],
+      updateMany: async () => ({ count: 0 }),
+      deleteMany: async (args) => {
+        deletedArgs = args;
+        return { count: 0 };
+      },
+    };
+
+    try {
+      await cleanupExpiredPayments({ nowMs, pendingTimeoutMinutes: 15 });
+    } finally {
+      if (originalRetention === undefined) delete process.env.PAYMENT_FAILED_RETENTION_DAYS;
+      else process.env.PAYMENT_FAILED_RETENTION_DAYS = originalRetention;
+    }
+
     assert.equal(
       deletedArgs.where.createdAt.lt.getTime(),
-      expectedStartOfToday.getTime()
+      new Date(nowMs - 30 * 24 * 60 * 60 * 1000).getTime()
     );
   });
 });

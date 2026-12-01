@@ -396,6 +396,7 @@ export const sendPaymentFailedNotification = async (telegramId, payment) => {
 export const cleanupExpiredPayments = async ({
   nowMs = Date.now(),
   pendingTimeoutMinutes,
+  retentionDays,
   notifyUser = sendPaymentFailedNotification,
 } = {}) => {
   const configuredMin = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES);
@@ -403,8 +404,13 @@ export const cleanupExpiredPayments = async ({
     pendingTimeoutMinutes ?? (Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 15);
 
   const pendingCutoff = new Date(nowMs - timeoutMinutes * 60 * 1000);
-  const startOfToday = new Date(nowMs);
-  startOfToday.setHours(0, 0, 0, 0);
+
+  // F18 — រក្សា FAILED payment ទុកជាប្រវត្តិសវនកម្ម (មិនលុបតាម "ដើមថ្ងៃ" ទេ)
+  const configuredRetention = Number(process.env.PAYMENT_FAILED_RETENTION_DAYS);
+  const keepDays =
+    retentionDays ??
+    (Number.isFinite(configuredRetention) && configuredRetention >= 0 ? configuredRetention : 90);
+  const retentionCutoff = new Date(nowMs - keepDays * 24 * 60 * 60 * 1000);
 
   let expiredCount = 0;
   let deletedCount = 0;
@@ -458,7 +464,7 @@ export const cleanupExpiredPayments = async ({
     const deleteResult = await prisma.payment.deleteMany({
       where: {
         status: 'FAILED',
-        createdAt: { lt: startOfToday },
+        createdAt: { lt: retentionCutoff },
       },
     });
     deletedCount = deleteResult?.count ?? 0;
