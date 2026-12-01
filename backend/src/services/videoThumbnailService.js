@@ -57,3 +57,27 @@ export const getRecentVideoThumbnails = async (limit = 10) => {
     return [];
   }
 };
+
+/**
+ * ទាញយកបញ្ជី Video Thumbnails ដោយគាំទ្រ Pagination (10 ធាតុក្នុង ១ ទំព័រ)
+ */
+export const getPaginatedVideoThumbnails = async ({ page = 1, limit = 10 } = {}) => {
+  try {
+    const safeLimit = Math.max(1, Number(limit) || 10);
+    const total = await prisma.videoThumbnail.count();
+    const totalPages = Math.max(1, Math.ceil(total / safeLimit));
+    const safePage = Math.min(totalPages, Math.max(1, Number(page) || 1));
+    const skip = (safePage - 1) * safeLimit;
+
+    const items = await prisma.videoThumbnail.findMany({
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: safeLimit,
+    });
+
+    return { items, total, page: safePage, totalPages };
+  } catch (error) {
+    console.error('❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails (paginated):', error.message);
+    return { items: [], total: 0, page: 1, totalPages: 1 };
+  }
+};

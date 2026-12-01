@@ -6,8 +6,22 @@ import { prisma } from '../database/prisma.js';
 let activeChannelId = process.env.CHANNEL_ID || '-1005691131194';
 export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID || '-1005971383525';
 export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID || '-1006016542925';
+let activeServiceChannelId = SERVICE_CHANNEL_ID;
+let activeFreeChannelId = FREE_CHANNEL_ID;
 
 const publicInviteLinkCache = new Map();
+const channelDiscussionCache = new Map();
+
+export const getChannelDiscussionId = (channelId) =>
+  channelDiscussionCache.get(String(channelId)) || null;
+
+export const setChannelDiscussionId = (channelId, linkedChatId) => {
+  if (linkedChatId) {
+    channelDiscussionCache.set(String(channelId), String(linkedChatId));
+  } else {
+    channelDiscussionCache.delete(String(channelId));
+  }
+};
 
 const escapeHtml = (value) => {
   return String(value ?? '')
@@ -40,6 +54,141 @@ export const setActiveChannelId = (newChannelId) => {
 };
 
 export const getActiveChannelId = () => activeChannelId;
+export const getActiveServiceChannelId = () => activeServiceChannelId;
+export const getActiveFreeChannelId = () => activeFreeChannelId;
+
+/**
+ * Seed default channels from .env into the channels table if empty.
+ */
+export const seedDefaultChannelsIfEmpty = async () => {
+  try {
+    const count = await prisma.channel.count();
+    if (count > 0) return;
+
+    const defaults = [
+      {
+        name: 'NIKA VIP Channel',
+        channelId: activeChannelId,
+        role: 'VIP',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់សមាជិក VIP ($1/mo, $5/Lifetime)',
+      },
+      {
+        name: 'NIKA Service Receipt',
+        channelId: activeServiceChannelId,
+        role: 'SERVICE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់ផ្ញើវិក្កយបត្របង់ប្រាក់ (NIKA Service)',
+      },
+      {
+        name: 'NIKA Free Video',
+        channelId: activeFreeChannelId,
+        role: 'FREE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់បង្ហោះ Video Thumbnails ឥតគិតថ្លៃ',
+      },
+    ];
+
+    if (process.env.BACKUP_CHANNEL_ID?.trim()) {
+      defaults.push({
+        name: 'NIKA Backup',
+        channelId: process.env.BACKUP_CHANNEL_ID.trim(),
+        role: 'BACKUP',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel បម្រុងសម្រាប់ Failover ពេល Channel សំខាន់ត្រូវបាន Ban',
+      });
+    }
+
+    for (const ch of defaults) {
+      await prisma.channel.upsert({
+        where: { channelId: ch.channelId },
+        update: {},
+        create: ch,
+      });
+    }
+  } catch (err) {
+    console.warn('⚠️ Could not seed default channels:', err.message);
+  }
+};
+
+/**
+ * Load active LIVE channel IDs from database into memory on startup.
+ */
+export const loadActiveChannelsFromDb = async () => {
+  try {
+    const liveChannels = await prisma.channel.findMany({
+      where: { status: 'LIVE', isActive: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    for (const ch of liveChannels) {
+      if (ch.role === 'VIP') activeChannelId = ch.channelId;
+      if (ch.role === 'SERVICE') activeServiceChannelId = ch.channelId;
+      if (ch.role === 'FREE') activeFreeChannelId = ch.channelId;
+    }
+  } catch (err) {
+    console.warn('⚠️ Could not load active channels from DB:', err.message);
+  }
+};
+
+/**
+ * Recover / failover any channel role (VIP, SERVICE, FREE) to a new or Backup channel ID.
+ */
+export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId }) => {
+  const role = String(targetRole || 'VIP').trim().toUpperCase();
+  const cleanId = String(newChannelId || '').trim();
+
+  if (!['VIP', 'SERVICE', 'FREE'].includes(role)) {
+    throw new Error('Invalid targetRole (must be VIP, SERVICE, or FREE)');
+  }
+  if (!cleanId) {
+    throw new Error('newChannelId is required');
+  }
+
+  // Mark old active channels of this role as BANNED
+  await prisma.channel.updateMany({
+    where: { role, isActive: true },
+    data: { status: 'BANNED', isActive: false },
+  });
+
+  // Activate or create the replacement channel
+  const existing = await prisma.channel.findUnique({ where: { channelId: cleanId } });
+  if (existing) {
+    await prisma.channel.update({
+      where: { channelId: cleanId },
+      data: { role, status: 'LIVE', isActive: true },
+    });
+  } else {
+    await prisma.channel.create({
+      data: {
+        name: `NIKA ${role} (Recovered)`,
+        channelId: cleanId,
+        role,
+        status: 'LIVE',
+        isActive: true,
+        description: `Recovered ${role} Channel`,
+      },
+    });
+  }
+
+  if (role === 'VIP') {
+    const migration = await migrateSubscribersToNewChannel(cleanId);
+    return { role, newChannelId: cleanId, ...migration };
+  }
+
+  if (role === 'SERVICE') {
+    activeServiceChannelId = cleanId;
+    publicInviteLinkCache.clear();
+  } else if (role === 'FREE') {
+    activeFreeChannelId = cleanId;
+    publicInviteLinkCache.clear();
+  }
+
+  return { role, newChannelId: cleanId, totalActive: 0, sentCount: 0, failedCount: 0 };
+};
 
 /**
  * បង្កើត One-Time Invite Link សម្រាប់ Channel (member_limit: 1)
@@ -223,8 +372,8 @@ export const getPublicChannelLink = async (channelId, telegram = bot.telegram) =
  */
 export const getFreeChannelLinks = async (telegram = bot.telegram) => {
   const [serviceUrl, freeUrl] = await Promise.all([
-    getPublicChannelLink(SERVICE_CHANNEL_ID, telegram),
-    getPublicChannelLink(FREE_CHANNEL_ID, telegram),
+    getPublicChannelLink(activeServiceChannelId, telegram),
+    getPublicChannelLink(activeFreeChannelId, telegram),
   ]);
 
   return { serviceUrl, freeUrl };
@@ -262,7 +411,7 @@ export const buildServiceReceiptMessage = ({ user, payment, orderId }) => {
 export const sendPaymentReceiptToServiceChannel = async (
   { user, payment, orderId },
   telegram = bot.telegram,
-  channelId = SERVICE_CHANNEL_ID
+  channelId = activeServiceChannelId
 ) => {
   try {
     const message = buildServiceReceiptMessage({ user, payment, orderId });
@@ -274,36 +423,303 @@ export const sendPaymentReceiptToServiceChannel = async (
   }
 };
 
-/**
- * Post Video Title, Thumbnail និង Description ទៅ Channel NIKA free (-1006016542925)
- */
-export const postVideoToFreeChannel = async (
-  { videoTitle, videoThumbnail, description },
-  telegram = bot.telegram,
-  channelId = FREE_CHANNEL_ID
-) => {
+export const buildVideoCaption = (videoTitle, description) => {
   const safeTitle = escapeHtml(videoTitle);
   const safeDesc = description ? `\n\n${escapeHtml(description)}` : '';
-  const caption = `🎬 <b>${safeTitle}</b>${safeDesc}`;
+  return `🎬 <b>${safeTitle}</b>${safeDesc}`;
+};
+
+export const parseMediaInput = (videoThumbnail) => {
+  const dataUrlMatch =
+    typeof videoThumbnail === 'string'
+      ? videoThumbnail.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/)
+      : null;
+
+  const mediaInput = dataUrlMatch
+    ? {
+        source: Buffer.from(dataUrlMatch[2], 'base64'),
+        filename: `thumbnail.${dataUrlMatch[1] === 'jpeg' ? 'jpg' : dataUrlMatch[1]}`,
+      }
+    : videoThumbnail;
+
+  return { mediaInput, isDataUrl: Boolean(dataUrlMatch) };
+};
+
+/**
+ * Post Video Title, Thumbnail និង Description ទៅ Channel ឬ Chat (គាំទ្រ Document និង Photo)
+ */
+export const postVideoToFreeChannel = async (
+  { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT' },
+  telegram = bot.telegram,
+  channelId = activeFreeChannelId
+) => {
+  const caption = buildVideoCaption(videoTitle, description);
+  const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
+  const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
 
   try {
-    await telegram.sendPhoto(channelId, videoThumbnail, {
+    if (normalizedSendAs === 'DOCUMENT') {
+      const sent = await telegram.sendDocument(channelId, mediaInput, {
+        caption,
+        parse_mode: 'HTML',
+      });
+      return { success: true, method: 'document', messageId: sent?.message_id ?? null };
+    }
+
+    const sent = await telegram.sendPhoto(channelId, mediaInput, {
       caption,
       parse_mode: 'HTML',
     });
-    return { success: true, method: 'photo' };
-  } catch (photoError) {
-    console.warn(`⚠️ មិនអាចផ្ញើ Photo ទៅ NIKA free (${channelId}), សាកល្បង text:`, photoError.message);
+    return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
+  } catch (mediaError) {
+    console.warn(`⚠️ មិនអាចផ្ញើ ${normalizedSendAs} ទៅ ${channelId}, សាកល្បង text:`, mediaError.message);
     try {
-      await telegram.sendMessage(
-        channelId,
-        `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`,
-        { parse_mode: 'HTML' }
-      );
-      return { success: true, method: 'message' };
+      const fallbackText = isDataUrl
+        ? caption
+        : `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`;
+      const sent = await telegram.sendMessage(channelId, fallbackText, { parse_mode: 'HTML' });
+      return { success: true, method: 'message', messageId: sent?.message_id ?? null };
     } catch (msgError) {
-      console.warn(`⚠️ មិនអាចផ្ញើសារទៅ NIKA free (${channelId}):`, msgError.message);
+      console.warn(`⚠️ មិនអាចផ្ញើសារទៅ ${channelId}:`, msgError.message);
       return { success: false, error: msgError.message };
     }
   }
+};
+
+/**
+ * ពិនិត្យស្ថានភាព Channel ទាំងអស់ក្នុង Database ដោយស្វ័យប្រវត្តិ (LIVE ឬ BANNED)
+ */
+export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
+  let checkedCount = 0;
+  let liveCount = 0;
+  let bannedCount = 0;
+
+  try {
+    const channels = await prisma.channel.findMany();
+    for (const ch of channels) {
+      checkedCount += 1;
+      let nextStatus = 'LIVE';
+      try {
+        const chatInfo = await telegram.getChat(ch.channelId);
+        setChannelDiscussionId(ch.channelId, chatInfo?.linked_chat_id || null);
+        liveCount += 1;
+      } catch {
+        setChannelDiscussionId(ch.channelId, null);
+        nextStatus = 'BANNED';
+        bannedCount += 1;
+      }
+
+      if (ch.status !== nextStatus || ch.isActive !== (nextStatus === 'LIVE')) {
+        await prisma.channel.update({
+          where: { id: ch.id },
+          data: {
+            status: nextStatus,
+            isActive: nextStatus === 'LIVE',
+          },
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('⚠️ Error checking channels health:', err.message);
+  }
+
+  return { checkedCount, liveCount, bannedCount };
+};
+
+/**
+ * បង្ហោះ Video Thumbnail & Caption ទៅកាន់គោលដៅដែលបានជ្រើស (Bot, Free, VIP, Backup)
+ * ដោយមិនបង្ហោះទៅកាន់ Service Channel ឡើយ។
+ */
+export const postVideoToTargets = async (
+  {
+    videoTitle,
+    videoThumbnail,
+    description,
+    sendAs = 'DOCUMENT',
+    targets = { bot: true, free: true, vip: true, backup: true },
+  },
+  telegram = bot.telegram
+) => {
+  const selectedRoles = [];
+  if (targets?.free) selectedRoles.push('FREE');
+  if (targets?.vip) selectedRoles.push('VIP');
+  if (targets?.backup) selectedRoles.push('BACKUP');
+
+  const postedChannels = [];
+  const failedChannels = [];
+  const sentPosts = [];
+
+  if (selectedRoles.length > 0) {
+    let channelRows = [];
+    try {
+      channelRows = await prisma.channel.findMany({
+        where: {
+          status: 'LIVE',
+          isActive: true,
+          role: { in: selectedRoles },
+        },
+      });
+    } catch {
+      channelRows = [];
+    }
+
+    // Fallback to active in-memory channel IDs if DB has no matching rows
+    const targetList = [];
+    const seenIds = new Set();
+
+    for (const ch of channelRows) {
+      if (ch.role === 'SERVICE') continue;
+      if (!seenIds.has(ch.channelId)) {
+        seenIds.add(ch.channelId);
+        targetList.push({ name: ch.name, role: ch.role, channelId: ch.channelId });
+      }
+    }
+
+    if (targets?.free && !channelRows.some((c) => c.role === 'FREE') && activeFreeChannelId && !seenIds.has(activeFreeChannelId)) {
+      seenIds.add(activeFreeChannelId);
+      targetList.push({ name: 'NIKA Free', role: 'FREE', channelId: activeFreeChannelId });
+    }
+    if (targets?.vip && !channelRows.some((c) => c.role === 'VIP') && activeChannelId && !seenIds.has(activeChannelId)) {
+      seenIds.add(activeChannelId);
+      targetList.push({ name: 'NIKA VIP', role: 'VIP', channelId: activeChannelId });
+    }
+
+    for (const target of targetList) {
+      const res = await postVideoToFreeChannel(
+        { videoTitle, videoThumbnail, description, sendAs },
+        telegram,
+        target.channelId
+      );
+      if (res.success) {
+        postedChannels.push(target.role);
+        if (res.messageId) {
+          sentPosts.push({
+            chatId: String(target.channelId),
+            messageId: res.messageId,
+            method: res.method,
+            targetType: 'channel',
+          });
+        }
+      } else {
+        failedChannels.push(target.role);
+      }
+    }
+  }
+
+  let botSentCount = 0;
+  let botFailedCount = 0;
+
+  if (targets?.bot) {
+    let botUsers = [];
+    try {
+      botUsers = await prisma.user.findMany({ where: { isBanned: false } });
+    } catch {
+      botUsers = [];
+    }
+
+    for (const user of botUsers) {
+      if (!user.telegramId) continue;
+      const res = await postVideoToFreeChannel(
+        { videoTitle, videoThumbnail, description, sendAs },
+        telegram,
+        user.telegramId
+      );
+      if (res.success) {
+        botSentCount += 1;
+        if (res.messageId) {
+          sentPosts.push({
+            chatId: String(user.telegramId),
+            messageId: res.messageId,
+            method: res.method,
+            targetType: 'bot',
+          });
+        }
+      } else {
+        botFailedCount += 1;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  return {
+    postedChannels,
+    failedChannels,
+    botSentCount,
+    botFailedCount,
+    sentPosts,
+  };
+};
+
+/**
+ * កែប្រែ Post លើ Telegram ទាំងអស់នៅពេល Admin Edit Video
+ */
+export const updateTelegramVideoPosts = async (
+  { sentPosts = [], videoTitle, videoThumbnail, description, mediaChanged = false },
+  telegram = bot.telegram
+) => {
+  if (!Array.isArray(sentPosts) || sentPosts.length === 0) {
+    return { updatedCount: 0, failedCount: 0 };
+  }
+
+  const caption = buildVideoCaption(videoTitle, description);
+  const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
+  let updatedCount = 0;
+  let failedCount = 0;
+
+  for (const post of sentPosts) {
+    if (!post?.chatId || !post?.messageId) continue;
+    try {
+      if (post.method === 'message') {
+        const text = isDataUrl
+          ? caption
+          : `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`;
+        await telegram.editMessageText(post.chatId, post.messageId, undefined, text, {
+          parse_mode: 'HTML',
+        });
+      } else if (mediaChanged) {
+        const mediaType = post.method === 'photo' ? 'photo' : 'document';
+        await telegram.editMessageMedia(post.chatId, post.messageId, undefined, {
+          type: mediaType,
+          media: mediaInput,
+          caption,
+          parse_mode: 'HTML',
+        });
+      } else {
+        await telegram.editMessageCaption(post.chatId, post.messageId, undefined, caption, {
+          parse_mode: 'HTML',
+        });
+      }
+      updatedCount += 1;
+    } catch (err) {
+      console.warn(`⚠️ មិនអាចកែ Post (${post.chatId}/${post.messageId}):`, err.message);
+      failedCount += 1;
+    }
+  }
+
+  return { updatedCount, failedCount };
+};
+
+/**
+ * លុប Post លើ Telegram ទាំងអស់នៅពេល Admin Delete Video
+ */
+export const deleteTelegramVideoPosts = async (sentPosts = [], telegram = bot.telegram) => {
+  if (!Array.isArray(sentPosts) || sentPosts.length === 0) {
+    return { deletedCount: 0, failedCount: 0 };
+  }
+
+  let deletedCount = 0;
+  let failedCount = 0;
+
+  for (const post of sentPosts) {
+    if (!post?.chatId || !post?.messageId) continue;
+    try {
+      await telegram.deleteMessage(post.chatId, post.messageId);
+      deletedCount += 1;
+    } catch (err) {
+      console.warn(`⚠️ មិនអាចលុប Post (${post.chatId}/${post.messageId}):`, err.message);
+      failedCount += 1;
+    }
+  }
+
+  return { deletedCount, failedCount };
 };

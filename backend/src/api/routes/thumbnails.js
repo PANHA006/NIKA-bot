@@ -1,20 +1,58 @@
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { createVideoThumbnail } from '../../services/videoThumbnailService.js';
-import { postVideoToFreeChannel } from '../../services/channelService.js';
+import {
+  deleteTelegramVideoPosts,
+  postVideoToTargets,
+  updateTelegramVideoPosts,
+} from '../../services/channelService.js';
+import { jobQueue } from '../../services/jobQueue.js';
+import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
 
-// GET /api/thumbnails - ទាញយកបញ្ជី Video Thumbnails
+const getVideoSyncThreshold = () => {
+  const raw = Number(process.env.VIDEO_POST_SYNC_THRESHOLD);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 200;
+};
+
+// GET /api/thumbnails - ទាញយកបញ្ជី Video Thumbnails ដោយគាំទ្រ Pagination និង Search
 router.get('/', async (req, res) => {
   try {
-    const thumbnails = await prisma.videoThumbnail.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+    const { page, limit, skip, search } = parsePaginationParams(req.query);
+    const where = search
+      ? {
+          OR: [
+            { videoTitle: { contains: search, mode: 'insensitive' } },
+            { description: { contains: search, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const [thumbnails, total, totalVideos, videosToday] = await Promise.all([
+      prisma.videoThumbnail.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      prisma.videoThumbnail.count({ where }),
+      prisma.videoThumbnail.count(),
+      prisma.videoThumbnail.count({ where: { createdAt: { gte: startOfToday } } }),
+    ]);
+
     res.json({
       success: true,
       count: thumbnails.length,
       data: thumbnails,
+      pagination: buildPaginationMeta(page, limit, total),
+      summary: {
+        totalVideos,
+        videosToday,
+      },
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -24,7 +62,7 @@ router.get('/', async (req, res) => {
 // POST /api/thumbnails - បង្កើត Thumbnail ថ្មី
 router.post('/', async (req, res) => {
   try {
-    const { videoTitle, videoThumbnail, description } = req.body;
+    const { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT' } = req.body;
     if (!videoTitle || !videoThumbnail) {
       return res.status(400).json({
         success: false,
@@ -32,25 +70,158 @@ router.post('/', async (req, res) => {
       });
     }
 
+    const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
+
     const record = await createVideoThumbnail({
       videoTitle,
       videoThumbnail,
       description,
     });
 
-    let channelPosted = false;
-    if (req.body.postToChannel !== false) {
-      const postResult = await postVideoToFreeChannel({
-        videoTitle,
-        videoThumbnail,
-        description,
-      });
-      channelPosted = postResult.success;
+    const targets = req.body.postTargets
+      ? {
+          bot: Boolean(req.body.postTargets.bot),
+          free: Boolean(req.body.postTargets.free),
+          vip: Boolean(req.body.postTargets.vip),
+          backup: Boolean(req.body.postTargets.backup),
+        }
+      : req.body.postToChannel === false
+      ? { bot: false, free: false, vip: false, backup: false }
+      : { bot: true, free: true, vip: true, backup: true };
+
+    const anyTargetSelected = targets.bot || targets.free || targets.vip || targets.backup;
+
+    // 🧵 បើផ្ញើទៅ Bot DM ហើយអ្នកទទួលច្រើន → ដាក់ក្នុង Queue ជំនួសការផ្ញើក្នុង Request
+    if (anyTargetSelected && targets.bot && jobQueue.isReady()) {
+      const botAudience = await prisma.user
+        .count({ where: { isBanned: false } })
+        .catch(() => 0);
+
+      if (botAudience > getVideoSyncThreshold()) {
+        const jobId = await jobQueue.enqueueVideoPost({
+          thumbnailId: record.id,
+          videoTitle,
+          videoThumbnail,
+          description,
+          sendAs: normalizedSendAs,
+          targets,
+        });
+
+        if (jobId) {
+          return res.status(201).json({
+            success: true,
+            data: record,
+            channelPosted: false,
+            queued: true,
+            jobId,
+            message: `បានដាក់ការផ្សាយវីដេអូទៅ ${botAudience} នាក់ក្នុងជួរ (Background)។`,
+            postResult: {
+              postedChannels: [],
+              failedChannels: [],
+              botSentCount: 0,
+              botFailedCount: 0,
+              sentPosts: [],
+            },
+          });
+        }
+      }
     }
 
-    res.status(201).json({ success: true, data: record, channelPosted });
+    const postResult = anyTargetSelected
+      ? await postVideoToTargets({
+          videoTitle,
+          videoThumbnail,
+          description,
+          sendAs: normalizedSendAs,
+          targets,
+        })
+      : { postedChannels: [], failedChannels: [], botSentCount: 0, botFailedCount: 0, sentPosts: [] };
+
+    if (postResult.sentPosts?.length > 0 && prisma.videoThumbnail?.update) {
+      await prisma.videoThumbnail
+        .update({
+          where: { id: record.id },
+          data: {
+            sendAs: normalizedSendAs,
+            sentPosts: postResult.sentPosts,
+          },
+        })
+        .catch(() => {});
+    }
+
+    const channelPosted = postResult.postedChannels.length > 0;
+    res.status(201).json({
+      success: true,
+      data: record,
+      channelPosted,
+      postResult,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// PUT /api/thumbnails/:id - កែប្រែ Video Thumbnail និងកែ Post លើ Telegram ផងដែរ
+router.put('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail ID' });
+    }
+    const existing = await prisma.videoThumbnail.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Thumbnail នេះទេ' });
+    }
+
+    const { videoTitle, videoThumbnail, description } = req.body || {};
+    const cleanTitle = videoTitle !== undefined ? String(videoTitle).trim() : existing.videoTitle;
+    const cleanUrl = videoThumbnail !== undefined ? String(videoThumbnail).trim() : existing.videoThumbnail;
+    const cleanDesc = description !== undefined ? String(description || '').trim() || null : existing.description;
+    if (!cleanTitle || !cleanUrl) {
+      return res.status(400).json({ success: false, error: 'videoTitle និង videoThumbnail គឺចាំបាច់' });
+    }
+
+    const updated = await prisma.videoThumbnail.update({
+      where: { id },
+      data: {
+        videoTitle: cleanTitle,
+        videoThumbnail: cleanUrl,
+        description: cleanDesc,
+      },
+    });
+
+    const mediaChanged = cleanUrl !== existing.videoThumbnail;
+    const telegramSync = await updateTelegramVideoPosts({
+      sentPosts: existing.sentPosts || [],
+      videoTitle: cleanTitle,
+      videoThumbnail: cleanUrl,
+      description: cleanDesc,
+      mediaChanged,
+    });
+
+    return res.json({ success: true, data: updated, telegramSync });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// DELETE /api/thumbnails/:id - លុប Video Thumbnail និងលុប Post លើ Telegram ផងដែរ
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail ID' });
+    }
+    const existing = await prisma.videoThumbnail.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Thumbnail នេះទេ' });
+    }
+
+    const telegramSync = await deleteTelegramVideoPosts(existing.sentPosts || []);
+    await prisma.videoThumbnail.delete({ where: { id } });
+    return res.json({ success: true, message: 'បានលុប Video Thumbnail ជោគជ័យ', telegramSync });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 

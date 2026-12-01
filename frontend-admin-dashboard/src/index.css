@@ -431,3 +431,13 @@ body {
   color: var(--primary-hover);
   text-decoration: underline;
 }
+
+.mat-chip-danger {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.mat-chip-muted {
+  background-color: #f1f5f9;
+  color: var(--text-secondary);
+}

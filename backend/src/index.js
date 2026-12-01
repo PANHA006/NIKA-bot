@@ -5,6 +5,9 @@ import { loggerMiddleware } from './middlewares/logger.js';
 import { startApiServer } from './api/server.js';
 import { KEYBOARD_BUTTONS } from './config/keyboards.js';
 import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentService.js';
+import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
+import { broadcastAdMessage } from './services/broadcastService.js';
+import { postVideoToTargets } from './services/channelService.js';
 import {
   seedDefaultChannelsIfEmpty,
   loadActiveChannelsFromDb,
@@ -116,6 +119,32 @@ const launchBot = async () => {
     }, 5 * 60 * 1000);
     channelHealthTimer.unref();
 
+    // 🧵 ចាប់ផ្ដើម Job Queue (pg-boss) សម្រាប់ Broadcast និង Video នៅ Background
+    await startJobQueue();
+    await registerJobWorkers({
+      onBroadcast: async (payload) => {
+        await broadcastAdMessage(payload);
+      },
+      onVideoPost: async (payload) => {
+        const result = await postVideoToTargets({
+          videoTitle: payload.videoTitle,
+          videoThumbnail: payload.videoThumbnail,
+          description: payload.description,
+          sendAs: payload.sendAs,
+          targets: payload.targets,
+        });
+
+        if (payload.thumbnailId && result.sentPosts?.length > 0) {
+          await prisma.videoThumbnail
+            .update({
+              where: { id: payload.thumbnailId },
+              data: { sendAs: payload.sendAs, sentPosts: result.sentPosts },
+            })
+            .catch((err) => console.warn('⚠️ មិនអាចរក្សាទុក sentPosts:', err.message));
+        }
+      },
+    });
+
     // ដំណើរការ REST API សម្រាប់ Admin Dashboard
     const apiPort = process.env.PORT || 5000;
     startApiServer(apiPort);
@@ -155,6 +184,7 @@ launchBot();
 const gracefulShutdown = async (signal) => {
   console.log(`\n🛑 ទទួលបានសញ្ញា ${signal}។ កំពុងបិទ Bot និងផ្ដាច់ Database...`);
   bot.stop(signal);
+  await stopJobQueue().catch(() => {});
   await prisma.$disconnect();
   console.log('👋 បានបិទប្រព័ន្ធដោយសុវត្ថិភាព។');
   process.exit(0);

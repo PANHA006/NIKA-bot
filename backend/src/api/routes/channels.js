@@ -1,0 +1,245 @@
+import { Router } from 'express';
+import { prisma } from '../../database/prisma.js';
+import { bot } from '../../config/bot.js';
+import {
+  getChannelDiscussionId,
+  recoverChannelByRole,
+  setChannelDiscussionId,
+} from '../../services/channelService.js';
+
+const router = Router();
+const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP']);
+const VALID_STATUSES = new Set(['LIVE', 'BANNED']);
+
+// GET /api/channels - ទាញយកបញ្ជី Channels និង Summary (Total, Live, Banned)
+router.get('/', async (req, res) => {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+
+    const where = {};
+    if (statusFilter && statusFilter !== 'ALL') {
+      where.status = statusFilter;
+    }
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' } },
+        { channelId: { contains: search, mode: 'insensitive' } },
+        { role: { contains: search, mode: 'insensitive' } },
+      ];
+    }
+
+    const [channels, totalChannels, liveChannels, bannedChannels] = await Promise.all([
+      prisma.channel.findMany({
+        where,
+        orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+      }),
+      prisma.channel.count(),
+      prisma.channel.count({ where: { status: 'LIVE' } }),
+      prisma.channel.count({ where: { status: 'BANNED' } }),
+    ]);
+
+    const enrichedChannels = await Promise.all(
+      channels.map(async (ch) => {
+        let linkedChatId = getChannelDiscussionId(ch.channelId);
+        if (linkedChatId === null && ch.status === 'LIVE' && bot?.telegram?.getChat) {
+          try {
+            const chat = await bot.telegram.getChat(ch.channelId);
+            linkedChatId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
+            setChannelDiscussionId(ch.channelId, linkedChatId);
+          } catch {
+            // Keep null if Telegram is unreachable
+          }
+        }
+        return {
+          ...ch,
+          linkedChatId,
+          commentsEnabled: Boolean(linkedChatId),
+        };
+      })
+    );
+
+    return res.json({
+      success: true,
+      data: enrichedChannels,
+      summary: {
+        totalChannels,
+        liveChannels,
+        bannedChannels,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/channels - បន្ថែម Channel ថ្មី (ឧ. NIKA Backup)
+router.post('/', async (req, res) => {
+  try {
+    const { name, channelId, role = 'BACKUP', status = 'LIVE', description = '' } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanChannelId = String(channelId || '').trim();
+    const cleanRole = String(role || 'BACKUP').trim().toUpperCase();
+    const cleanStatus = String(status || 'LIVE').trim().toUpperCase();
+
+    if (!cleanName || !cleanChannelId) {
+      return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID គឺចាំបាច់' });
+    }
+    if (!VALID_ROLES.has(cleanRole)) {
+      return res.status(400).json({ success: false, error: 'Role មិនត្រឹមត្រូវ (VIP, SERVICE, FREE, BACKUP)' });
+    }
+    if (!VALID_STATUSES.has(cleanStatus)) {
+      return res.status(400).json({ success: false, error: 'Status មិនត្រឹមត្រូវ (LIVE, BANNED)' });
+    }
+
+    const existing = await prisma.channel.findUnique({ where: { channelId: cleanChannelId } });
+    if (existing) {
+      return res.status(409).json({ success: false, error: 'Channel ID នេះមានក្នុងប្រព័ន្ធរួចហើយ' });
+    }
+
+    const created = await prisma.channel.create({
+      data: {
+        name: cleanName,
+        channelId: cleanChannelId,
+        role: cleanRole,
+        status: cleanStatus,
+        isActive: cleanStatus === 'LIVE',
+        description: String(description || '').trim() || null,
+      },
+    });
+
+    return res.status(201).json({ success: true, data: created });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// PUT /api/channels/:id - កែប្រែព័ត៌មាន Channel
+router.put('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid channel ID' });
+    }
+
+    const existing = await prisma.channel.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
+    }
+
+    const { name, channelId, role, status, description } = req.body || {};
+    const cleanName = name !== undefined ? String(name).trim() : existing.name;
+    const cleanChannelId = channelId !== undefined ? String(channelId).trim() : existing.channelId;
+    const cleanRole = role !== undefined ? String(role).trim().toUpperCase() : existing.role;
+    const cleanStatus = status !== undefined ? String(status).trim().toUpperCase() : existing.status;
+
+    if (!cleanName || !cleanChannelId) {
+      return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID មិនអាចទទេបានទេ' });
+    }
+
+    const updated = await prisma.channel.update({
+      where: { id },
+      data: {
+        name: cleanName,
+        channelId: cleanChannelId,
+        role: VALID_ROLES.has(cleanRole) ? cleanRole : existing.role,
+        status: VALID_STATUSES.has(cleanStatus) ? cleanStatus : existing.status,
+        isActive: cleanStatus === 'LIVE',
+        description: description !== undefined ? String(description || '').trim() || null : existing.description,
+      },
+    });
+
+    return res.json({ success: true, data: updated });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// DELETE /api/channels/:id - លុប Channel
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid channel ID' });
+    }
+
+    const existing = await prisma.channel.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
+    }
+
+    await prisma.channel.delete({ where: { id } });
+    return res.json({ success: true, message: 'បានលុប Channel ជោគជ័យ' });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/channels/:id/check - ពិនិត្យស្ថានភាព Channel ជាមួយ Telegram (LIVE / BANNED)
+router.post('/:id/check', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const channel = await prisma.channel.findUnique({ where: { id } });
+    if (!channel) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
+    }
+
+    let nextStatus = 'LIVE';
+    let linkedChatId = null;
+    let checkMessage = 'Channel នៅដំណើរការធម្មតា (LIVE)';
+    try {
+      const chat = await bot.telegram.getChat(channel.channelId);
+      linkedChatId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
+      setChannelDiscussionId(channel.channelId, linkedChatId);
+    } catch (tgErr) {
+      setChannelDiscussionId(channel.channelId, null);
+      nextStatus = 'BANNED';
+      checkMessage = `Channel មានបញ្ហា ឬត្រូវបាន Ban (${tgErr.message})`;
+    }
+
+    const updated = await prisma.channel.update({
+      where: { id },
+      data: {
+        status: nextStatus,
+        isActive: nextStatus === 'LIVE',
+      },
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        ...updated,
+        linkedChatId,
+        commentsEnabled: Boolean(linkedChatId),
+      },
+      message: checkMessage,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/channels/recover - Failover / Recover តាម Role (VIP, SERVICE, FREE)
+router.post('/recover', async (req, res) => {
+  try {
+    const { targetRole = 'VIP', new_channel_id, newChannelId } = req.body || {};
+    const targetId = newChannelId || new_channel_id;
+    if (!targetId) {
+      return res.status(400).json({ success: false, error: 'newChannelId is required' });
+    }
+
+    const result = await recoverChannelByRole({ targetRole, newChannelId: targetId });
+    return res.json({
+      success: true,
+      message:
+        result.role === 'VIP'
+          ? `បានស្ដារ VIP Channel ថ្មី និងផ្ញើ Invite ទៅ ${result.sentCount} នាក់ជោគជ័យ`
+          : `បានប្ដូរ ${result.role} Channel ទៅកាន់ ${result.newChannelId} ជោគជ័យ`,
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+export default router;

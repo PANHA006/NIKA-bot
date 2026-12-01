@@ -8,7 +8,7 @@ const SERVICE_HOURS = '8:00 AM - 10:00 PM រៀងរាល់ថ្ងៃ';
  * កាត់សញ្ញា @ ខាងមុខចេញ ប្រសិនបើមានកំណត់ក្នុង environment variable
  */
 export const getAdminContactInfo = () => {
-  const rawUsername = process.env.ADMIN_USERNAME?.trim() || DEFAULT_ADMIN_USERNAME;
+  const rawUsername = process.env.SUPPORT_ADMIN_USERNAME?.trim() || DEFAULT_ADMIN_USERNAME;
   const username = rawUsername.replace(/^@+/, '');
   const url = `https://t.me/${username}`;
 

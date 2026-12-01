@@ -28,13 +28,20 @@ const createMockContext = ({ hasCallbackQuery = false } = {}) => {
 };
 
 describe('Support / 📞 ទាក់ទង Admin feature', () => {
+  const originalSupportAdminUsername = process.env.SUPPORT_ADMIN_USERNAME;
   const originalAdminUsername = process.env.ADMIN_USERNAME;
 
   beforeEach(() => {
-    delete process.env.ADMIN_USERNAME;
+    delete process.env.SUPPORT_ADMIN_USERNAME;
+    process.env.ADMIN_USERNAME = 'admin';
   });
 
   afterEach(() => {
+    if (originalSupportAdminUsername === undefined) {
+      delete process.env.SUPPORT_ADMIN_USERNAME;
+    } else {
+      process.env.SUPPORT_ADMIN_USERNAME = originalSupportAdminUsername;
+    }
     if (originalAdminUsername === undefined) {
       delete process.env.ADMIN_USERNAME;
     } else {
@@ -42,14 +49,14 @@ describe('Support / 📞 ទាក់ទង Admin feature', () => {
     }
   });
 
-  it('uses https://t.me/users_your_baby as default admin contact', () => {
+  it('uses https://t.me/users_your_baby as default admin contact even when ADMIN_USERNAME=admin', () => {
     const info = getAdminContactInfo();
     assert.equal(info.username, 'users_your_baby');
     assert.equal(info.url, 'https://t.me/users_your_baby');
   });
 
-  it('normalizes ADMIN_USERNAME when @ prefix is provided', () => {
-    process.env.ADMIN_USERNAME = '@custom_admin';
+  it('normalizes SUPPORT_ADMIN_USERNAME when @ prefix is provided', () => {
+    process.env.SUPPORT_ADMIN_USERNAME = '@custom_admin';
     const info = getAdminContactInfo();
     assert.equal(info.username, 'custom_admin');
     assert.equal(info.url, 'https://t.me/custom_admin');

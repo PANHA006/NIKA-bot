@@ -88,10 +88,13 @@ model BroadcastLog {
   title       String   @map("title")
   message     String   @map("message")
   targetGroup String   @default("ALL") @map("target_group") // "ALL", "FREE", "VIP"
+  status      String   @default("DONE") @map("status") // "RUNNING", "DONE", "FAILED"
+  total       Int      @default(0) @map("total")
   sentCount   Int      @default(0) @map("sent_count")
   failedCount Int      @default(0) @map("failed_count")
   createdAt   DateTime @default(now()) @map("created_at")
 
+  @@index([status])
   @@map("broadcast_logs")
 }
 
