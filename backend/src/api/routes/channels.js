@@ -2,10 +2,14 @@ import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { bot } from '../../config/bot.js';
 import {
+  clearChatLookupFailure,
   getChannelDiscussionId,
+  isChatLookupFailing,
+  markChatLookupFailure,
   recoverChannelByRole,
   setChannelDiscussionId,
 } from '../../services/channelService.js';
+import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
 const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP']);
@@ -14,6 +18,7 @@ const VALID_STATUSES = new Set(['LIVE', 'BANNED']);
 // GET /api/channels - ទាញយកបញ្ជី Channels និង Summary (Total, Live, Banned)
 router.get('/', async (req, res) => {
   try {
+    const { page, limit, skip } = parsePaginationParams(req.query);
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
 
@@ -29,11 +34,14 @@ router.get('/', async (req, res) => {
       ];
     }
 
-    const [channels, totalChannels, liveChannels, bannedChannels] = await Promise.all([
+    const [channels, total, totalChannels, liveChannels, bannedChannels] = await Promise.all([
       prisma.channel.findMany({
         where,
         orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }],
+        skip,
+        take: limit,
       }),
+      prisma.channel.count({ where }),
       prisma.channel.count(),
       prisma.channel.count({ where: { status: 'LIVE' } }),
       prisma.channel.count({ where: { status: 'BANNED' } }),
@@ -42,13 +50,20 @@ router.get('/', async (req, res) => {
     const enrichedChannels = await Promise.all(
       channels.map(async (ch) => {
         let linkedChatId = getChannelDiscussionId(ch.channelId);
-        if (linkedChatId === null && ch.status === 'LIVE' && bot?.telegram?.getChat) {
+        // F15 — បើ getChat បរាជ័យថ្មីៗ (negative cache) មិនត្រូវវាយ Telegram ម្ដងទៀតទេ
+        if (
+          linkedChatId === null &&
+          ch.status === 'LIVE' &&
+          bot?.telegram?.getChat &&
+          !isChatLookupFailing(ch.channelId)
+        ) {
           try {
             const chat = await bot.telegram.getChat(ch.channelId);
             linkedChatId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
             setChannelDiscussionId(ch.channelId, linkedChatId);
           } catch {
-            // Keep null if Telegram is unreachable
+            // ចងចាំការបរាជ័យ ៥ នាទី ដើម្បីកាត់បន្ថយការហៅ Telegram ពេល dashboard poll
+            markChatLookupFailure(ch.channelId);
           }
         }
         return {
@@ -62,6 +77,7 @@ router.get('/', async (req, res) => {
     return res.json({
       success: true,
       data: enrichedChannels,
+      pagination: buildPaginationMeta(page, limit, total),
       summary: {
         totalChannels,
         liveChannels,
@@ -191,8 +207,10 @@ router.post('/:id/check', async (req, res) => {
       const chat = await bot.telegram.getChat(channel.channelId);
       linkedChatId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
       setChannelDiscussionId(channel.channelId, linkedChatId);
+      clearChatLookupFailure(channel.channelId);
     } catch (tgErr) {
       setChannelDiscussionId(channel.channelId, null);
+      markChatLookupFailure(channel.channelId);
       nextStatus = 'BANNED';
       checkMessage = `Channel មានបញ្ហា ឬត្រូវបាន Ban (${tgErr.message})`;
     }

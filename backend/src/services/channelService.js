@@ -12,12 +12,43 @@ let activeFreeChannelId = FREE_CHANNEL_ID;
 const publicInviteLinkCache = new Map();
 const channelDiscussionCache = new Map();
 
+// F15 — Negative cache: ចងចាំ Channel ដែល getChat បរាជ័យ ៥ នាទី
+// (Channel ត្រូវ Ban ឬ Bot ត្រូវគេដកចេញ) ដើម្បីកុំឱ្យ dashboard poll វាយ Telegram ច្រើនដង
+const CHAT_LOOKUP_FAILURE_TTL_MS = 5 * 60 * 1000;
+const chatLookupFailureCache = new Map();
+
+export const isChatLookupFailing = (channelId, nowMs = Date.now()) => {
+  const entry = chatLookupFailureCache.get(String(channelId));
+  if (!entry) return false;
+  if (entry.expiresAt <= nowMs) {
+    chatLookupFailureCache.delete(String(channelId));
+    return false;
+  }
+  return true;
+};
+
+export const markChatLookupFailure = (channelId, nowMs = Date.now()) => {
+  chatLookupFailureCache.set(String(channelId), {
+    expiresAt: nowMs + CHAT_LOOKUP_FAILURE_TTL_MS,
+  });
+};
+
+export const clearChatLookupFailure = (channelId) => {
+  chatLookupFailureCache.delete(String(channelId));
+};
+
+export const clearChannelCaches = () => {
+  chatLookupFailureCache.clear();
+  channelDiscussionCache.clear();
+};
+
 export const getChannelDiscussionId = (channelId) =>
   channelDiscussionCache.get(String(channelId)) || null;
 
 export const setChannelDiscussionId = (channelId, linkedChatId) => {
   if (linkedChatId) {
     channelDiscussionCache.set(String(channelId), String(linkedChatId));
+    clearChatLookupFailure(channelId);
   } else {
     channelDiscussionCache.delete(String(channelId));
   }
