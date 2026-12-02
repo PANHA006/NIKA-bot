@@ -431,8 +431,8 @@ describe('Video Episodes & Storage Channel', () => {
       freePosts.map((p) => p.msgId),
       [501, 502]
     );
-    assert.match(freePosts[0].extra.caption, /\/buy_channel/);
-    assert.doesNotMatch(vipPosts[0].extra.caption, /\/buy_channel/);
+    assert.match(freePosts[0].extra.caption, /ទិញ VIP/);
+    assert.doesNotMatch(vipPosts[0].extra.caption, /ទិញ VIP/);
   });
 
   it('mirrors STORAGE episodes to BACKUP and restores new STORAGE from BACKUP', async () => {
@@ -712,5 +712,56 @@ describe('Video Episodes & Storage Channel', () => {
       storedEpisodes.map((e) => e.episodeNumber),
       [1, 2, 3]
     );
+  });
+
+  it('attaches Bot deep-link and Receipt buttons on FREE discussion EP comments', async () => {
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 11,
+        videoTitle: 'Free Promo Movie',
+        sentPosts: [
+          {
+            chatId: '-1006016542925',
+            messageId: 10,
+            role: 'FREE',
+            discussionChatId: '-1005900577210',
+            discussionMessageId: 20,
+          },
+        ],
+        episodes: [
+          {
+            id: 51,
+            episodeNumber: 1,
+            title: 'ភាគ 1',
+            storageChannelId: '-1005947069889',
+            storageMessageId: 101,
+            postedComments: [],
+          },
+        ],
+      }),
+    };
+    prisma.videoEpisode = { update: async (args) => args };
+
+    const calls = [];
+    const res = await postPendingEpisodesToDiscussion(
+      11,
+      {
+        getMe: async () => ({ username: 'nika_plus_bot' }),
+        getChat: async () => ({ invite_link: 'https://t.me/+ServiceReceiptLink' }),
+        copyMessage: async (chatId, fromChatId, messageId, extra) => {
+          calls.push({ chatId, fromChatId, messageId, extra });
+          return { message_id: 301 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(res.postedCount, 1);
+    assert.equal(calls.length, 1);
+    assert.ok(!calls[0].extra.caption.includes('/buy_channel'));
+    const buttons = calls[0].extra.reply_markup?.inline_keyboard?.[0] || [];
+    assert.equal(buttons.length, 2);
+    assert.match(buttons[0].url, /^https:\/\/t\.me\/.+\?start=buy_vip$/);
+    assert.ok(buttons[1].url.startsWith('https://t.me/'));
   });
 });

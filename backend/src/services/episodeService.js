@@ -2,6 +2,7 @@ import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import {
+  buildFreeChannelActionKeyboard,
   getActiveBackupChannelId,
   getActiveChannelId,
   getActiveFreeChannelId,
@@ -310,6 +311,10 @@ export const postPendingEpisodesToDiscussion = async (
     };
   }
 
+  const freeActionMarkup = freeThread
+    ? await buildFreeChannelActionKeyboard(telegram).catch(() => null)
+    : null;
+
   let postedCount = 0;
   let skippedCount = 0;
   let failedCount = 0;
@@ -371,8 +376,12 @@ export const postPendingEpisodesToDiscussion = async (
       const baseCaption = `🎬 <b>${escapeHtml(video.videoTitle)}</b> — ${escapeHtml(ep.title || `ភាគ ${ep.episodeNumber}`)}`;
       const caption =
         target.role === 'FREE'
-          ? `${baseCaption}\n\n<blockquote>💎 ចង់មើលភាគបន្ត (EP ${maxFreeEpisodes + 1}+)? ចុច /buy_channel ដើម្បីចូល VIP Channel!</blockquote>`
+          ? `${baseCaption}\n\n<blockquote>💎 ចង់មើលភាគបន្ត (EP ${maxFreeEpisodes + 1}+)? ចុចប៊ូតុងខាងក្រោមដើម្បីបើក Bot ទិញ VIP ឬមើលវិក្កយបត្រ!</blockquote>`
           : baseCaption;
+      const extraFreeMarkup =
+        target.role === 'FREE' && freeActionMarkup && typeof freeActionMarkup === 'object'
+          ? freeActionMarkup
+          : {};
 
       try {
         let copied;
@@ -386,6 +395,7 @@ export const postPendingEpisodesToDiscussion = async (
                 reply_to_message_id: Number(target.thread.discussionMessageId),
                 caption,
                 parse_mode: 'HTML',
+                ...extraFreeMarkup,
               }
             )
           );
@@ -408,6 +418,7 @@ export const postPendingEpisodesToDiscussion = async (
                 reply_to_message_id: Number(target.thread.discussionMessageId),
                 caption,
                 parse_mode: 'HTML',
+                ...extraFreeMarkup,
               }
             )
           );

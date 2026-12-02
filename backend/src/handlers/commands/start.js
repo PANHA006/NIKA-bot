@@ -3,6 +3,7 @@ import { findOrCreateUser } from '../../services/userService.js';
 import { checkUserActiveSubscription } from '../../services/paymentService.js';
 import { getFreeChannelLinks } from '../../services/channelService.js';
 import { mainMenuKeyboard } from '../../config/keyboards.js';
+import { paymentCommandHandler } from './payment.js';
 import {
   myChannelCommandHandler,
   escapeHtml,
@@ -16,11 +17,14 @@ export const createStartHandler = ({
   getOrCreateUser = findOrCreateUser,
   checkSubscription = checkUserActiveSubscription,
   fetchFreeChannelLinks = getFreeChannelLinks,
+  openPayment = paymentCommandHandler,
 } = {}) => {
   return async (ctx) => {
     const firstName = ctx.from?.first_name || 'មិត្តភក្តិ';
     const safeName = escapeHtml(firstName);
     const telegramId = ctx.from?.id;
+    const startPayload =
+      ctx.startPayload || ctx.message?.text?.trim().split(/\s+/)[1] || '';
 
     // ទាញយកទិន្នន័យ User, ស្ថានភាព VIP និង Free Channel Links ព្រមគ្នា
     const [{ isNew }, subStatus, freeLinks] = await Promise.all([
@@ -28,6 +32,11 @@ export const createStartHandler = ({
       checkSubscription(telegramId),
       fetchFreeChannelLinks().catch(() => ({})),
     ]);
+
+    if (startPayload === 'buy_vip') {
+      await openPayment(ctx);
+      return;
+    }
 
     const greetingBadge = isNew ? '🎉 សមាជិកថ្មី' : '👋 សូមស្វាគមន៍មកវិញ';
 

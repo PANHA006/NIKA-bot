@@ -544,11 +544,39 @@ export const parseMediaInput = (videoThumbnail) => {
   return { mediaInput, isDataUrl: Boolean(dataUrlMatch) };
 };
 
+let cachedBotUsername = process.env.BOT_USERNAME?.replace(/^@/, '').trim() || null;
+
+/**
+ * បង្កើត Inline Buttons (បើក Bot ទិញ VIP + មើលវិក្កយបត្រ) សម្រាប់ Video/EP នៅក្នុង Channel FREE
+ */
+export const buildFreeChannelActionKeyboard = async (telegram = bot.telegram) => {
+  try {
+    if (!cachedBotUsername) {
+      if (bot?.botInfo?.username) {
+        cachedBotUsername = bot.botInfo.username;
+      } else if (typeof telegram?.getMe === 'function') {
+        const me = await telegram.getMe().catch(() => null);
+        if (me?.username) cachedBotUsername = me.username;
+      }
+    }
+    const username = cachedBotUsername || 'nika_plus_bot';
+    const botUrl = `https://t.me/${username}?start=buy_vip`;
+    const { serviceUrl } = await getFreeChannelLinks(telegram).catch(() => ({}));
+    const row = [Markup.button.url('🤖 បើក Bot / ទិញ VIP', botUrl)];
+    if (serviceUrl) {
+      row.push(Markup.button.url('🧾 មើលវិក្កយបត្រ', serviceUrl));
+    }
+    return Markup.inlineKeyboard([row]);
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Post Video Title, Thumbnail និង Description ទៅ Channel ឬ Chat (គាំទ្រ Document និង Photo)
  */
 export const postVideoToFreeChannel = async (
-  { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT' },
+  { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', replyMarkup = null },
   telegram = bot.telegram,
   channelId = activeFreeChannelId
 ) => {
@@ -560,12 +588,14 @@ export const postVideoToFreeChannel = async (
   const caption = buildVideoCaption(videoTitle, description);
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
+  const extraMarkup = replyMarkup && typeof replyMarkup === 'object' ? replyMarkup : {};
 
   try {
     if (normalizedSendAs === 'DOCUMENT') {
       const sent = await telegram.sendDocument(channelId, mediaInput, {
         caption,
         parse_mode: 'HTML',
+        ...extraMarkup,
       });
       return { success: true, method: 'document', messageId: sent?.message_id ?? null };
     }
@@ -573,6 +603,7 @@ export const postVideoToFreeChannel = async (
     const sent = await telegram.sendPhoto(channelId, mediaInput, {
       caption,
       parse_mode: 'HTML',
+      ...extraMarkup,
     });
     return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
   } catch (mediaError) {
@@ -581,7 +612,10 @@ export const postVideoToFreeChannel = async (
       const fallbackText = isDataUrl
         ? caption
         : `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`;
-      const sent = await telegram.sendMessage(channelId, fallbackText, { parse_mode: 'HTML' });
+      const sent = await telegram.sendMessage(channelId, fallbackText, {
+        parse_mode: 'HTML',
+        ...extraMarkup,
+      });
       return { success: true, method: 'message', messageId: sent?.message_id ?? null };
     } catch (msgError) {
       console.warn(`⚠️ មិនអាចផ្ញើសារទៅ ${channelId}:`, msgError.message);
@@ -745,8 +779,10 @@ export const postVideoToTargets = async (
     }
 
     for (const target of targetList) {
+      const replyMarkup =
+        target.role === 'FREE' ? await buildFreeChannelActionKeyboard(telegram) : null;
       const res = await postVideoToFreeChannel(
-        { videoTitle, videoThumbnail, description, sendAs },
+        { videoTitle, videoThumbnail, description, sendAs, replyMarkup },
         telegram,
         target.channelId
       );

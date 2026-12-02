@@ -110,6 +110,15 @@ bot.on('channel_post', async (ctx) => {
   );
 });
 
+// ការពារកុំឱ្យ Bot ឆ្លើយតប Command ម៉ឺនុយ/ទិញ VIP នៅក្នុង Group/Discussion Chat (ទុកឱ្យដំណើរការតែក្នុង Private Chat)
+bot.use(async (ctx, next) => {
+  if (ctx.chat?.type && ctx.chat.type !== 'private' && ctx.message?.text?.trim().startsWith('/')) {
+    await ctx.deleteMessage().catch(() => {});
+    return;
+  }
+  return next();
+});
+
 // ២. ចុះឈ្មោះ Commands ទាំងអស់
 bot.start(startCommandHandler);
 bot.help(helpCommandHandler);
