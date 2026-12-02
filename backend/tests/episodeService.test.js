@@ -369,4 +369,69 @@ describe('Video Episodes & Storage Channel', () => {
 
     delete process.env.STORAGE_DISCUSSION_CHAT_ID;
   });
+
+  it('posts only EP 1 and EP 2 with VIP CTA to FREE comments while VIP receives all EPs', async () => {
+    const episodes = [1, 2, 3, 4].map((num) => ({
+      id: 100 + num,
+      videoId: 55,
+      episodeNumber: num,
+      title: `ភាគ ${num}`,
+      storageChannelId: '-1005947069889',
+      storageMessageId: 500 + num,
+      postedComments: [],
+    }));
+
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 55,
+        videoTitle: 'រឿងភាគ ៤ ភាគ',
+        sentPosts: [
+          {
+            chatId: '-1005691131194',
+            messageId: 10,
+            role: 'VIP',
+            discussionChatId: '-100111000111',
+            discussionMessageId: 701,
+          },
+          {
+            chatId: '-1006016542925',
+            messageId: 20,
+            role: 'FREE',
+            discussionChatId: '-100222000222',
+            discussionMessageId: 801,
+          },
+        ],
+        episodes,
+      }),
+    };
+
+    prisma.videoEpisode = {
+      update: async () => ({}),
+    };
+
+    const vipPosts = [];
+    const freePosts = [];
+    const mockTelegram = {
+      copyMessage: async (chatId, _from, msgId, extra) => {
+        if (String(chatId) === '-100111000111') {
+          vipPosts.push({ msgId, extra });
+        } else if (String(chatId) === '-100222000222') {
+          freePosts.push({ msgId, extra });
+        }
+        return { message_id: 9000 + msgId };
+      },
+    };
+
+    const res = await postPendingEpisodesToDiscussion(55, mockTelegram, { delayMs: 0 });
+    assert.equal(res.postedCount, 6); // 4 VIP + 2 FREE
+    assert.equal(res.skippedCount, 2); // EP 3 & EP 4 skipped for FREE
+    assert.equal(vipPosts.length, 4);
+    assert.equal(freePosts.length, 2);
+    assert.deepEqual(
+      freePosts.map((p) => p.msgId),
+      [501, 502]
+    );
+    assert.match(freePosts[0].extra.caption, /\/buy_channel/);
+    assert.doesNotMatch(vipPosts[0].extra.caption, /\/buy_channel/);
+  });
 });

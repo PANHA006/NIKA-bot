@@ -3,6 +3,7 @@ import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import {
   getActiveChannelId,
+  getActiveFreeChannelId,
   getActiveStorageChannelId,
   getChannelDiscussionId,
 } from './channelService.js';
@@ -22,6 +23,19 @@ const isStorageSentPost = (post, storageChannelId) =>
         post.targetType === 'STORAGE' ||
         (storageChannelId && String(post.chatId) === String(storageChannelId)))
   );
+
+const isFreeSentPost = (post, freeChannelId) =>
+  Boolean(
+    post &&
+      (post.role === 'FREE' ||
+        post.targetType === 'FREE' ||
+        (freeChannelId && String(post.chatId) === String(freeChannelId)))
+  );
+
+const getFreeMaxCommentEpisodes = () => {
+  const n = Number(process.env.FREE_MAX_COMMENT_EPISODES);
+  return Number.isInteger(n) && n >= 0 ? n : 2;
+};
 
 const parseEpisodeNumberFromCaption = (caption) => {
   const match = String(caption || '').match(/(?:ep|episode|ភាគ)\s*#?\s*(\d+)/i);
@@ -246,11 +260,25 @@ export const postPendingEpisodesToDiscussion = async (
 
   const sentPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
   const vipChannelId = getActiveChannelId();
+  const freeChannelId = getActiveFreeChannelId();
+  const maxFreeEpisodes = getFreeMaxCommentEpisodes();
+
   const vipThread = sentPosts.find(
     (p) => isVipSentPost(p, vipChannelId) && p?.discussionChatId && p?.discussionMessageId
   );
+  const freeThread = sentPosts.find(
+    (p) => isFreeSentPost(p, freeChannelId) && p?.discussionChatId && p?.discussionMessageId
+  );
 
-  if (!vipThread) {
+  const targetThreads = [];
+  if (vipThread) {
+    targetThreads.push({ role: 'VIP', thread: vipThread, maxEpisodes: Infinity });
+  }
+  if (freeThread && maxFreeEpisodes > 0) {
+    targetThreads.push({ role: 'FREE', thread: freeThread, maxEpisodes: maxFreeEpisodes });
+  }
+
+  if (targetThreads.length === 0) {
     return {
       postedCount: 0,
       skippedCount: video.episodes.length,
@@ -264,57 +292,70 @@ export const postPendingEpisodesToDiscussion = async (
   let failedCount = 0;
 
   for (const ep of video.episodes) {
-    const existingComments = Array.isArray(ep.postedComments) ? ep.postedComments : [];
-    const alreadyPosted = existingComments.some(
-      (c) =>
-        String(c.discussionChatId) === String(vipThread.discussionChatId) &&
-        Number(c.discussionMessageId) === Number(vipThread.discussionMessageId)
-    );
+    let existingComments = Array.isArray(ep.postedComments) ? [...ep.postedComments] : [];
 
-    if (alreadyPosted) {
-      skippedCount += 1;
-      continue;
-    }
+    for (const target of targetThreads) {
+      if (Number(ep.episodeNumber) > target.maxEpisodes) {
+        skippedCount += 1;
+        continue;
+      }
 
-    const caption = `🎬 <b>${escapeHtml(video.videoTitle)}</b> — ${escapeHtml(ep.title || `ភាគ ${ep.episodeNumber}`)}`;
+      const alreadyPosted = existingComments.some(
+        (c) =>
+          String(c.discussionChatId) === String(target.thread.discussionChatId) &&
+          Number(c.discussionMessageId) === Number(target.thread.discussionMessageId)
+      );
 
-    try {
-      const copied = await withTelegramRetry(() =>
-        telegram.copyMessage(
-          vipThread.discussionChatId,
-          ep.storageChannelId,
-          ep.storageMessageId,
+      if (alreadyPosted) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const baseCaption = `🎬 <b>${escapeHtml(video.videoTitle)}</b> — ${escapeHtml(ep.title || `ភាគ ${ep.episodeNumber}`)}`;
+      const caption =
+        target.role === 'FREE'
+          ? `${baseCaption}\n\n<blockquote>💎 ចង់មើលភាគបន្ត (EP ${maxFreeEpisodes + 1}+)? ចុច /buy_channel ដើម្បីចូល VIP Channel!</blockquote>`
+          : baseCaption;
+
+      try {
+        const copied = await withTelegramRetry(() =>
+          telegram.copyMessage(
+            target.thread.discussionChatId,
+            ep.storageChannelId,
+            ep.storageMessageId,
+            {
+              reply_to_message_id: Number(target.thread.discussionMessageId),
+              caption,
+              parse_mode: 'HTML',
+            }
+          )
+        );
+
+        existingComments = [
+          ...existingComments,
           {
-            reply_to_message_id: Number(vipThread.discussionMessageId),
-            caption,
-            parse_mode: 'HTML',
-          }
-        )
-      );
+            role: target.role,
+            channelId: String(target.thread.chatId),
+            discussionChatId: String(target.thread.discussionChatId),
+            discussionMessageId: Number(target.thread.discussionMessageId),
+            commentMessageId: copied?.message_id ?? null,
+          },
+        ];
 
-      const updatedComments = [
-        ...existingComments,
-        {
-          channelId: String(vipThread.chatId),
-          discussionChatId: String(vipThread.discussionChatId),
-          discussionMessageId: Number(vipThread.discussionMessageId),
-          commentMessageId: copied?.message_id ?? null,
-        },
-      ];
+        await prisma.videoEpisode.update({
+          where: { id: ep.id },
+          data: { postedComments: existingComments },
+        });
 
-      await prisma.videoEpisode.update({
-        where: { id: ep.id },
-        data: { postedComments: updatedComments },
-      });
-
-      postedCount += 1;
-      if (delayMs > 0) await sleep(delayMs);
-    } catch (error) {
-      failedCount += 1;
-      console.warn(
-        `⚠️ មិនអាចបង្ហោះ EP ${ep.episodeNumber} ទៅ Comment (${vipThread.discussionChatId}):`,
-        error.message
-      );
+        postedCount += 1;
+        if (delayMs > 0) await sleep(delayMs);
+      } catch (error) {
+        failedCount += 1;
+        console.warn(
+          `⚠️ មិនអាចបង្ហោះ EP ${ep.episodeNumber} ទៅ ${target.role} Comment (${target.thread.discussionChatId}):`,
+          error.message
+        );
+      }
     }
   }
 
@@ -322,8 +363,7 @@ export const postPendingEpisodesToDiscussion = async (
 };
 
 /**
- * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group (VIP ឬ STORAGE) ទៅ VideoThumbnail
- * បើជា VIP Discussion Thread នឹងបាញ់ EP ដែលរង់ចាំចូល Comment ដោយស្វ័យប្រវត្តិ
+ * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group (VIP, FREE ឬ STORAGE) ទៅ VideoThumbnail
  */
 export const linkDiscussionPostToVideo = async (
   { mainChannelId, channelMessageId, discussionChatId, discussionMessageId },
@@ -339,10 +379,13 @@ export const linkDiscussionPostToVideo = async (
   });
 
   const vipChannelId = getActiveChannelId();
+  const freeChannelId = getActiveFreeChannelId();
   const storageChannelId = await resolveStorageChannelId();
 
   const matchesTargetPost = (p) =>
-    (isVipSentPost(p, vipChannelId) || isStorageSentPost(p, storageChannelId)) &&
+    (isVipSentPost(p, vipChannelId) ||
+      isFreeSentPost(p, freeChannelId) ||
+      isStorageSentPost(p, storageChannelId)) &&
     String(p.chatId) === String(mainChannelId) &&
     Number(p.messageId) === Number(channelMessageId);
 
@@ -357,7 +400,11 @@ export const linkDiscussionPostToVideo = async (
   const updatedPosts = (Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : []).map(
     (p) => {
       if (!matchesTargetPost(p)) return p;
-      linkedRole = isStorageSentPost(p, storageChannelId) ? 'STORAGE' : 'VIP';
+      linkedRole = isStorageSentPost(p, storageChannelId)
+        ? 'STORAGE'
+        : isFreeSentPost(p, freeChannelId)
+        ? 'FREE'
+        : 'VIP';
       return {
         ...p,
         role: p.role || linkedRole,
