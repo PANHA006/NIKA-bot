@@ -90,6 +90,9 @@ export const getActiveChannelId = () => activeChannelId;
 export const getActiveServiceChannelId = () => activeServiceChannelId;
 export const getActiveFreeChannelId = () => activeFreeChannelId;
 export const getActiveStorageChannelId = () => activeStorageChannelId;
+export const setActiveStorageChannelId = (id) => {
+  activeStorageChannelId = id ? String(id).trim() : null;
+};
 
 /**
  * Seed default channels from .env into the channels table if empty.

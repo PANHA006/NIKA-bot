@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
@@ -352,4 +353,103 @@ export const linkDiscussionPostToVideo = async (
 
   const postResult = await postPendingEpisodesToDiscussion(matchedVideo.id, telegram);
   return { videoId: matchedVideo.id, ...postResult };
+};
+
+/**
+ * បង្ហោះ File វីដេអូ EP ពី Admin Dashboard ទៅ Telegram Storage Channel (≤ 50MB)
+ * រួចកត់ត្រាចូល storage_media និងលុប temp file វិញជានិច្ច
+ */
+export const uploadEpisodeFileToStorageChannel = async (
+  { filePath, originalName = 'episode.mp4', title = '', episodeNumber = 1 },
+  telegram = bot.telegram
+) => {
+  if (!filePath) {
+    throw new Error('រកមិនឃើញ File វីដេអូសម្រាប់ upload ទេ');
+  }
+
+  const storageChannelId = await resolveStorageChannelId();
+  if (!storageChannelId) {
+    await fsp.unlink(filePath).catch(() => {});
+    const err = new Error('មិនទាន់បានកំណត់ STORAGE_CHANNEL_ID ទេ — សូមកំណត់ក្នុង .env ឬ Channels');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const cleanTitle = String(title || '').trim() || `ភាគ ${episodeNumber}`;
+  const caption = `🎞️ <b>${escapeHtml(cleanTitle)}</b>`;
+
+  try {
+    const fileBuffer = await fsp.readFile(filePath);
+    let sent = null;
+    let mediaType = 'VIDEO';
+
+    try {
+      sent = await withTelegramRetry(() =>
+        telegram.sendVideo(
+          storageChannelId,
+          { source: fileBuffer, filename: originalName },
+          { caption, parse_mode: 'HTML', supports_streaming: true }
+        )
+      );
+    } catch (videoErr) {
+      console.warn('⚠️ sendVideo បរាជ័យ សាកល្បង sendDocument:', videoErr.message);
+      mediaType = 'DOCUMENT';
+      sent = await withTelegramRetry(() =>
+        telegram.sendDocument(
+          storageChannelId,
+          { source: fileBuffer, filename: originalName },
+          { caption, parse_mode: 'HTML' }
+        )
+      );
+    }
+
+    const media = sent?.video || sent?.document || {};
+    const messageId = Number(sent?.message_id);
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      throw new Error('Telegram មិនបានត្រឡប់ message_id មកវិញទេ');
+    }
+
+    if (prisma.storageMedia?.upsert) {
+      await prisma.storageMedia
+        .upsert({
+          where: {
+            channelId_messageId: {
+              channelId: String(storageChannelId),
+              messageId,
+            },
+          },
+          update: {
+            fileId: media.file_id || null,
+            fileUniqueId: media.file_unique_id || null,
+            mediaType,
+            fileName: media.file_name || originalName,
+            caption: cleanTitle,
+            duration: Number.isFinite(media.duration) ? media.duration : null,
+            isAssigned: true,
+          },
+          create: {
+            channelId: String(storageChannelId),
+            messageId,
+            fileId: media.file_id || null,
+            fileUniqueId: media.file_unique_id || null,
+            mediaType,
+            fileName: media.file_name || originalName,
+            caption: cleanTitle,
+            duration: Number.isFinite(media.duration) ? media.duration : null,
+            isAssigned: true,
+          },
+        })
+        .catch(() => {});
+    }
+
+    return {
+      storageChannelId: String(storageChannelId),
+      storageMessageId: messageId,
+      telegramFileId: media.file_id || null,
+      fileName: media.file_name || originalName,
+      mediaType,
+    };
+  } finally {
+    await fsp.unlink(filePath).catch(() => {});
+  }
 };

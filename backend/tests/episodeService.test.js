@@ -1,12 +1,20 @@
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs/promises';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
+import {
+  getActiveStorageChannelId,
+  setActiveStorageChannelId,
+} from '../src/services/channelService.js';
 import {
   linkDiscussionPostToVideo,
   parseTelegramMessageLink,
   postPendingEpisodesToDiscussion,
   saveStorageMediaFromChannelPost,
   syncEpisodesForVideo,
+  uploadEpisodeFileToStorageChannel,
 } from '../src/services/episodeService.js';
 
 describe('Video Episodes & Storage Channel', () => {
@@ -15,9 +23,11 @@ describe('Video Episodes & Storage Channel', () => {
   const originalVideoThumbnail = prisma.videoThumbnail;
   const originalVideoEpisode = prisma.videoEpisode;
   const originalStorageEnv = process.env.STORAGE_CHANNEL_ID;
+  const originalActiveStorage = getActiveStorageChannelId();
 
   beforeEach(() => {
     process.env.STORAGE_CHANNEL_ID = '-100999888777';
+    setActiveStorageChannelId('-100999888777');
   });
 
   afterEach(() => {
@@ -25,6 +35,7 @@ describe('Video Episodes & Storage Channel', () => {
     prisma.storageMedia = originalStorageMedia;
     prisma.videoThumbnail = originalVideoThumbnail;
     prisma.videoEpisode = originalVideoEpisode;
+    setActiveStorageChannelId(originalActiveStorage);
     if (originalStorageEnv === undefined) delete process.env.STORAGE_CHANNEL_ID;
     else process.env.STORAGE_CHANNEL_ID = originalStorageEnv;
   });
@@ -219,5 +230,65 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(res.postedCount, 0);
     assert.equal(res.skippedCount, 1);
     assert.equal(res.reason, 'No VIP discussion thread linked yet');
+  });
+
+  it('uploads episode file to STORAGE channel, saves storageMedia, and removes temp file', async () => {
+    const tmpFile = path.join(os.tmpdir(), `nika-ep-test-${Date.now()}.mp4`);
+    await fs.writeFile(tmpFile, 'fake-mp4-content');
+
+    const upserts = [];
+    prisma.channel = {
+      findFirst: async () => ({ channelId: '-1005850396273' }),
+    };
+    prisma.storageMedia = {
+      upsert: async (args) => {
+        upserts.push(args.create);
+        return { id: 1, ...args.create };
+      },
+    };
+
+    const mockTelegram = {
+      sendVideo: async (chatId, media, extra) => {
+        assert.equal(chatId, '-1005850396273');
+        assert.equal(media.filename, 'ep1.mp4');
+        assert.match(extra.caption, /ភាគ ១/);
+        return {
+          message_id: 77,
+          video: { file_id: 'TG_FILE_77', file_unique_id: 'UNIQ_77', file_name: 'ep1.mp4', duration: 60 },
+        };
+      },
+    };
+
+    const result = await uploadEpisodeFileToStorageChannel(
+      { filePath: tmpFile, originalName: 'ep1.mp4', title: 'ភាគ ១', episodeNumber: 1 },
+      mockTelegram
+    );
+
+    assert.equal(result.storageChannelId, '-1005850396273');
+    assert.equal(result.storageMessageId, 77);
+    assert.equal(result.telegramFileId, 'TG_FILE_77');
+    assert.equal(upserts.length, 1);
+
+    await assert.rejects(() => fs.access(tmpFile));
+  });
+
+  it('throws 400 and removes temp file when STORAGE_CHANNEL_ID is not configured', async () => {
+    delete process.env.STORAGE_CHANNEL_ID;
+    setActiveStorageChannelId(null);
+    prisma.channel = { findFirst: async () => null };
+    const tmpFile = path.join(os.tmpdir(), `nika-ep-missing-${Date.now()}.mp4`);
+    await fs.writeFile(tmpFile, 'fake-mp4-content');
+
+    await assert.rejects(
+      () =>
+        uploadEpisodeFileToStorageChannel({
+          filePath: tmpFile,
+          originalName: 'ep1.mp4',
+          episodeNumber: 1,
+        }),
+      (err) => err.statusCode === 400
+    );
+
+    await assert.rejects(() => fs.access(tmpFile));
   });
 });

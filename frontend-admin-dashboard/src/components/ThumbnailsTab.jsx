@@ -28,6 +28,7 @@ export default function ThumbnailsTab({
     episodes: [],
   });
   const [storageMedia, setStorageMedia] = useState([]);
+  const [uploadingEpIdx, setUploadingEpIdx] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [imageMode, setImageMode] = useState('url');
@@ -106,6 +107,52 @@ export default function ThumbnailsTab({
       ...prev,
       episodes: prev.episodes.filter((_, i) => i !== idx),
     }));
+  };
+
+  const handleEpisodeFileUpload = async (idx, file) => {
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      setNotice({
+        type: 'error',
+        text: 'ទំហំវីដេអូលើសពី 50MB (Telegram Bot API កំណត់អតិបរមា 50MB — សូម upload ផ្ទាល់ទៅ Storage Channel)',
+      });
+      return;
+    }
+
+    const ep = form.episodes[idx];
+    const formData = new FormData();
+    formData.append('video', file);
+    formData.append('episodeNumber', String(ep?.episodeNumber || idx + 1));
+    formData.append('title', ep?.title || `ភាគ ${idx + 1}`);
+
+    try {
+      setUploadingEpIdx(idx);
+      setNotice(null);
+      const res = await apiFetch(
+        '/api/thumbnails/upload-episode',
+        { method: 'POST', body: formData },
+        { onUnauthorized }
+      );
+      const data = await parseSafeJson(res);
+      if (res.ok && data?.success && data.data) {
+        handleUpdateEpisodeRow(idx, {
+          storageInput: String(data.data.storageMessageId),
+          storageChannelId: data.data.storageChannelId,
+          storageMessageId: data.data.storageMessageId,
+          telegramFileId: data.data.telegramFileId || '',
+        });
+        setNotice({
+          type: 'success',
+          text: `បានផ្ទុក ${ep?.title || `EP ${idx + 1}`} ទៅ Storage Channel (#${data.data.storageMessageId}) រួចរាល់!`,
+        });
+      } else {
+        setNotice({ type: 'error', text: data?.error || 'មិនអាច upload វីដេអូទៅ Storage Channel បានទេ' });
+      }
+    } catch {
+      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការ upload វីដេអូ' });
+    } finally {
+      setUploadingEpIdx(null);
+    }
   };
 
   const handlePostEpisodeComments = async (video) => {
@@ -642,6 +689,39 @@ export default function ThumbnailsTab({
                             }
                             style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '12px' }}
                           />
+                          <label
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '6px',
+                              padding: '5px 8px',
+                              borderRadius: '6px',
+                              border: '1px dashed var(--primary)',
+                              backgroundColor: uploadingEpIdx === idx ? '#e0e7ff' : '#fff',
+                              color: 'var(--primary)',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: uploadingEpIdx === idx ? 'wait' : 'pointer',
+                            }}
+                          >
+                            {uploadingEpIdx === idx
+                              ? '⏳ កំពុងផ្ទុកទៅ Storage...'
+                              : ep.storageMessageId
+                              ? `✅ រួចរាល់ (#${ep.storageMessageId}) — ផ្លាស់ប្ដូរ File`
+                              : '📤 Upload Video File (≤ 50MB)'}
+                            <input
+                              type="file"
+                              accept="video/*"
+                              disabled={uploadingEpIdx !== null}
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (file) handleEpisodeFileUpload(idx, file);
+                              }}
+                            />
+                          </label>
                         </div>
                         <button
                           type="button"
