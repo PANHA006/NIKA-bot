@@ -184,7 +184,7 @@ const launchBot = async () => {
         await broadcastAdMessage(payload);
       },
       onVideoPost: async (payload) => {
-        const result = await postVideoToTargets({
+        await postVideoToTargets({
           thumbnailId: payload.thumbnailId,
           videoTitle: payload.videoTitle,
           videoThumbnail: payload.videoThumbnail,
@@ -192,15 +192,6 @@ const launchBot = async () => {
           sendAs: payload.sendAs,
           targets: payload.targets,
         });
-
-        if (payload.thumbnailId && result.sentPosts?.length > 0) {
-          await prisma.videoThumbnail
-            .update({
-              where: { id: payload.thumbnailId },
-              data: { sendAs: payload.sendAs, sentPosts: result.sentPosts },
-            })
-            .catch((err) => console.warn('⚠️ មិនអាចរក្សាទុក sentPosts:', err.message));
-        }
       },
       onChannelSync: async (payload) => {
         await repostMissingVideosToChannel(payload);

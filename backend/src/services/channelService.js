@@ -644,6 +644,46 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
  * បង្ហោះ Video Thumbnail & Caption ទៅកាន់គោលដៅដែលបានជ្រើស (Bot, Free, VIP, Backup)
  * ដោយមិនបង្ហោះទៅកាន់ Service Channel ឡើយ។
  */
+const persistSentPostsMergingLinks = async (thumbnailId, sendAs, sentPosts) => {
+  if (!thumbnailId || !prisma.videoThumbnail?.update) return;
+  try {
+    let mergedPosts = sentPosts;
+    if (prisma.videoThumbnail?.findUnique) {
+      const existing = await prisma.videoThumbnail
+        .findUnique({
+          where: { id: Number(thumbnailId) },
+          select: { sentPosts: true },
+        })
+        .catch(() => null);
+      const existingPosts = Array.isArray(existing?.sentPosts) ? existing.sentPosts : [];
+      if (existingPosts.length > 0) {
+        mergedPosts = sentPosts.map((p) => {
+          const prev = existingPosts.find(
+            (e) =>
+              String(e.chatId) === String(p.chatId) &&
+              Number(e.messageId) === Number(p.messageId)
+          );
+          if (prev?.discussionChatId && prev?.discussionMessageId) {
+            return {
+              ...p,
+              discussionChatId: prev.discussionChatId,
+              discussionMessageId: prev.discussionMessageId,
+            };
+          }
+          return p;
+        });
+      }
+    }
+
+    await prisma.videoThumbnail.update({
+      where: { id: Number(thumbnailId) },
+      data: { sendAs, sentPosts: mergedPosts },
+    });
+  } catch {
+    // ignore
+  }
+};
+
 export const postVideoToTargets = async (
   {
     thumbnailId = null,
@@ -720,15 +760,8 @@ export const postVideoToTargets = async (
             targetType: 'channel',
             role: target.role,
           });
-          // រក្សាទុក sentPosts ភ្លាមៗបន្ទាប់ពី Channel នីមួយៗ ដើម្បីឱ្យ Discussion auto-forward ចាប់ទាន់
-          if (thumbnailId && prisma.videoThumbnail?.update) {
-            await prisma.videoThumbnail
-              .update({
-                where: { id: Number(thumbnailId) },
-                data: { sendAs, sentPosts },
-              })
-              .catch(() => {});
-          }
+          // រក្សាទុក sentPosts ភ្លាមៗបន្ទាប់ពី Channel នីមួយៗ (រក្សាទុក discussionChatId ដែលបានភ្ជាប់រួច)
+          await persistSentPostsMergingLinks(thumbnailId, sendAs, sentPosts);
         }
       } else {
         failedChannels.push(target.role);
@@ -769,6 +802,10 @@ export const postVideoToTargets = async (
       }
       await new Promise((r) => setTimeout(r, 50));
     }
+  }
+
+  if (sentPosts.length > 0) {
+    await persistSentPostsMergingLinks(thumbnailId, sendAs, sentPosts);
   }
 
   return {
