@@ -224,19 +224,39 @@ export default function ThumbnailsTab({
         </div>
       </section>
 
-      {notice?.type === 'success' && (
+      {notice && (
         <div
           role="status"
           style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
             padding: '12px 16px',
             borderRadius: '8px',
-            backgroundColor: '#e8f5e9',
-            color: '#2e7d32',
+            backgroundColor: notice.type === 'error' ? '#ffebee' : '#e8f5e9',
+            color: notice.type === 'error' ? '#c62828' : '#2e7d32',
             fontSize: '14px',
             fontWeight: 600,
           }}
         >
-          {notice.text}
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            aria-label="Close notice"
+            onClick={() => setNotice(null)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'inherit',
+              fontSize: '16px',
+              lineHeight: 1,
+              cursor: 'pointer',
+              padding: '2px 6px',
+            }}
+          >
+            ✕
+          </button>
         </div>
       )}
 
