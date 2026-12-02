@@ -178,18 +178,6 @@ router.post('/', async (req, res) => {
         })
       : { postedChannels: [], failedChannels: [], botSentCount: 0, botFailedCount: 0, sentPosts: [] };
 
-    if (postResult.sentPosts?.length > 0 && prisma.videoThumbnail?.update) {
-      await prisma.videoThumbnail
-        .update({
-          where: { id: record.id },
-          data: {
-            sendAs: normalizedSendAs,
-            sentPosts: postResult.sentPosts,
-          },
-        })
-        .catch(() => {});
-    }
-
     const channelPosted = postResult.postedChannels.length > 0;
     res.status(201).json({
       success: true,
