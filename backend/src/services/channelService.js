@@ -1076,14 +1076,94 @@ export const repostMissingVideosToChannel = async (
   return { totalMissing: missingVideos.length, postedCount, failedCount };
 };
 
+const isDeletedMessageError = (err) =>
+  /message to react not found|MESSAGE_ID_INVALID|message not found/i.test(String(err?.message || ''));
+
+/**
+ * ពិនិត្យសារ Channel ក្នុង Telegram ហើយដកសារដែលត្រូវបានលុបចេញពី sentPosts (និងសម្អាត postedComments)
+ */
+export const verifyAndCleanSentPosts = async (videoId, telegram = bot.telegram) => {
+  const video = await prisma.videoThumbnail.findUnique({
+    where: { id: Number(videoId) },
+    include: { episodes: true },
+  });
+  if (!video || typeof telegram?.callApi !== 'function') {
+    return { removedCount: 0, sentPosts: video?.sentPosts || [] };
+  }
+
+  const posts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
+  const keptPosts = [];
+  const removedChatIds = new Set();
+
+  for (const post of posts) {
+    if (post?.targetType !== 'channel' || !post?.chatId || !post?.messageId) {
+      keptPosts.push(post);
+      continue;
+    }
+
+    let exists = true;
+    try {
+      await telegram.callApi('setMessageReaction', {
+        chat_id: post.chatId,
+        message_id: Number(post.messageId),
+        reaction: [],
+      });
+    } catch (err) {
+      if (isDeletedMessageError(err)) {
+        exists = false;
+      }
+    }
+
+    if (exists) {
+      keptPosts.push(post);
+    } else {
+      removedChatIds.add(String(post.chatId));
+    }
+  }
+
+  if (removedChatIds.size === 0) {
+    return { removedCount: 0, sentPosts: posts };
+  }
+
+  await prisma.videoThumbnail.update({
+    where: { id: video.id },
+    data: { sentPosts: keptPosts },
+  });
+
+  if (Array.isArray(video.episodes) && prisma.videoEpisode?.update) {
+    for (const ep of video.episodes) {
+      const comments = Array.isArray(ep.postedComments) ? ep.postedComments : [];
+      const nextComments = comments.filter((c) => !removedChatIds.has(String(c.channelId)));
+      if (nextComments.length !== comments.length) {
+        await prisma.videoEpisode
+          .update({
+            where: { id: ep.id },
+            data: { postedComments: nextComments },
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
+  return { removedCount: removedChatIds.size, sentPosts: keptPosts };
+};
+
 /**
  * បង្ហោះ Video ១ ទៅកាន់ Active LIVE Channels ដែលមិនទាន់បានបង្ហោះ
  */
 export const repostVideoToMissingChannels = async (
   videoId,
   telegram = bot.telegram,
-  { delayMs = 200 } = {}
+  { delayMs = 200, verify = true } = {}
 ) => {
+  let removedCount = 0;
+  if (verify && typeof telegram?.callApi === 'function') {
+    const verifyRes = await verifyAndCleanSentPosts(videoId, telegram).catch(() => ({
+      removedCount: 0,
+    }));
+    removedCount = verifyRes.removedCount || 0;
+  }
+
   const video = await prisma.videoThumbnail.findUnique({ where: { id: Number(videoId) } });
   if (!video) {
     const err = new Error('រកមិនឃើញ Video នេះទេ');
@@ -1094,7 +1174,7 @@ export const repostVideoToMissingChannels = async (
   const activeChannels = await getActiveVideoTargetChannels();
   const coverage = computeVideoChannelCoverage(video.sentPosts, activeChannels);
   if (coverage.missing.length === 0) {
-    return { postedCount: 0, failedCount: 0, missingRemaining: 0 };
+    return { postedCount: 0, failedCount: 0, missingRemaining: 0, removedCount };
   }
 
   let updatedPosts = Array.isArray(video.sentPosts) ? [...video.sentPosts] : [];
@@ -1103,6 +1183,8 @@ export const repostVideoToMissingChannels = async (
 
   for (const ch of coverage.missing) {
     try {
+      const replyMarkup =
+        ch.role === 'FREE' ? await buildFreeChannelActionKeyboard(telegram) : null;
       const res = await withTelegramRetry(() =>
         postVideoToFreeChannel(
           {
@@ -1110,6 +1192,7 @@ export const repostVideoToMissingChannels = async (
             videoThumbnail: video.videoThumbnail,
             description: video.description,
             sendAs: video.sendAs || 'DOCUMENT',
+            replyMarkup,
           },
           telegram,
           ch.channelId
@@ -1145,5 +1228,6 @@ export const repostVideoToMissingChannels = async (
     postedCount,
     failedCount,
     missingRemaining: Math.max(0, coverage.missing.length - postedCount),
+    removedCount,
   };
 };

@@ -149,4 +149,78 @@ describe('Video Channel Coverage & Step-by-Step Repost', () => {
     assert.equal(res.missingRemaining, 0);
     assert.equal(updates[0].length, 4);
   });
+
+  it('detects deleted Telegram channel posts, cleans stale sentPosts & postedComments, and reposts to FREE with buttons', async () => {
+    prisma.channel = {
+      findMany: async () => [
+        { channelId: '-1001', role: 'VIP', name: 'VIP' },
+        { channelId: '-1002', role: 'FREE', name: 'FREE' },
+      ],
+    };
+
+    const videoRecord = {
+      id: 8,
+      videoTitle: 'Deleted Free Video',
+      videoThumbnail: 'https://example.com/thumb.jpg',
+      description: 'Desc',
+      sendAs: 'DOCUMENT',
+      sentPosts: [
+        { chatId: '-1001', messageId: 36, method: 'document', targetType: 'channel', role: 'VIP' },
+        { chatId: '-1002', messageId: 8, method: 'document', targetType: 'channel', role: 'FREE' },
+      ],
+      episodes: [
+        {
+          id: 50,
+          postedComments: [
+            { role: 'VIP', channelId: '-1001', commentMessageId: 10 },
+            { role: 'FREE', channelId: '-1002', commentMessageId: 20 },
+          ],
+        },
+      ],
+    };
+
+    const epUpdates = [];
+    prisma.videoThumbnail = {
+      findUnique: async () => ({ ...videoRecord }),
+      update: async ({ data }) => {
+        videoRecord.sentPosts = data.sentPosts;
+        return videoRecord;
+      },
+    };
+    prisma.videoEpisode = {
+      update: async (args) => {
+        epUpdates.push(args);
+        return args;
+      },
+    };
+
+    const sentDocs = [];
+    const mockTelegram = {
+      getMe: async () => ({ username: 'nika_plus_bot' }),
+      getChat: async () => ({ invite_link: 'https://t.me/+ServiceLink' }),
+      callApi: async (_method, { chat_id }) => {
+        if (chat_id === '-1002') {
+          throw new Error('400: Bad Request: message to react not found');
+        }
+        throw new Error('400: Bad Request: REACTION_EMPTY');
+      },
+      sendDocument: async (chatId, _media, extra) => {
+        sentDocs.push({ chatId, extra });
+        return { message_id: 99 };
+      },
+    };
+
+    const res = await repostVideoToMissingChannels(8, mockTelegram, { delayMs: 0 });
+    assert.equal(res.removedCount, 1);
+    assert.ok(res.postedCount >= 1);
+    assert.equal(res.missingRemaining, 0);
+    const freeDoc = sentDocs.find((d) => d.chatId === '-1002');
+    assert.ok(freeDoc);
+    assert.ok(freeDoc.extra.reply_markup?.inline_keyboard?.[0]?.length >= 1);
+    assert.equal(epUpdates.length, 1);
+    assert.deepEqual(
+      epUpdates[0].data.postedComments.map((c) => c.channelId),
+      ['-1001']
+    );
+  });
 });

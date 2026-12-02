@@ -82,9 +82,10 @@ export default function ThumbnailsTab({
       const data = await parseSafeJson(res);
       if (res.ok && data?.success) {
         const r = data.result || {};
+        const removedInfo = r.removedCount > 0 ? ` (រកឃើញសារលុប ${r.removedCount})` : '';
         setNotice({
           type: 'success',
-          text: `បានបង្ហោះទៅ Channel ដែលខ្វះ៖ ជោគជ័យ ${r.postedCount || 0}, បរាជ័យ ${r.failedCount || 0}`,
+          text: `បានពិនិត្យ & បង្ហោះទៅ Channel ដែលខ្វះ${removedInfo}៖ ជោគជ័យ ${r.postedCount || 0}, បរាជ័យ ${r.failedCount || 0}`,
         });
         onCreated();
       } else {
@@ -373,17 +374,19 @@ export default function ThumbnailsTab({
                   <td>{new Date(t.createdAt).toLocaleDateString('km-KH')}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
-                      {t.channelCoverage?.missing?.length > 0 && (
-                        <button
-                          type="button"
-                          className="mat-btn"
-                          title={`បង្ហោះទៅ Channel ដែលខ្វះ (${t.channelCoverage.missing.map((m) => m.role).join(', ')})`}
-                          onClick={() => handleRepostMissing(t)}
-                          style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c' }}
-                        >
-                          🔄
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="mat-btn"
+                        title={
+                          t.channelCoverage?.missing?.length > 0
+                            ? `បង្ហោះទៅ Channel ដែលខ្វះ (${t.channelCoverage.missing.map((m) => m.role).join(', ')})`
+                            : 'ពិនិត្យសារដែលលុបក្នុង Telegram & បង្ហោះឡើងវិញ'
+                        }
+                        onClick={() => handleRepostMissing(t)}
+                        style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c' }}
+                      >
+                        🔄
+                      </button>
                       {Array.isArray(t.episodes) && t.episodes.length > 0 && (
                         <button
                           type="button"
