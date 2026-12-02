@@ -10,6 +10,7 @@ import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQ
 import { broadcastAdMessage } from './services/broadcastService.js';
 import { postVideoToTargets } from './services/channelService.js';
 import {
+  ingestEpisodeFromStorageComment,
   linkDiscussionPostToVideo,
   saveStorageMediaFromChannelPost,
 } from './services/episodeService.js';
@@ -57,7 +58,8 @@ import { textMessageHandler } from './handlers/messages/welcome.js';
 // ១. ចុះឈ្មោះ Middlewares
 bot.use(loggerMiddleware);
 
-// ចាប់យក Auto-forwarded post ពី VIP Channel ទៅ Discussion Group ដើម្បីបាញ់ EP ចូល Comment
+// ចាប់យក Auto-forwarded post ពី VIP/Storage Channel ទៅ Discussion Group ដើម្បីភ្ជាប់ Thread
+// និងចាប់យក EP Video ដែល Admin ផ្ញើចូល Comment របស់ Storage Channel
 bot.use(async (ctx, next) => {
   if (
     ctx.message?.is_automatic_forward &&
@@ -75,6 +77,18 @@ bot.use(async (ctx, next) => {
     ).catch((err) => console.warn('⚠️ មិនអាចភ្ជាប់ Discussion thread:', err.message));
     return;
   }
+
+  if (
+    ctx.chat?.type !== 'private' &&
+    (ctx.message?.video || ctx.message?.document) &&
+    (ctx.message?.reply_to_message?.message_id || ctx.message?.message_thread_id)
+  ) {
+    await ingestEpisodeFromStorageComment(ctx.message, ctx.telegram).catch((err) =>
+      console.warn('⚠️ មិនអាចរក្សាទុក EP ពី Storage Comment:', err.message)
+    );
+    return;
+  }
+
   return next();
 });
 

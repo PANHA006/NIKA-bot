@@ -25,10 +25,7 @@ export default function ThumbnailsTab({
     description: '',
     sendAs: 'DOCUMENT',
     postTargets: { bot: true, free: true, vip: true, backup: true },
-    episodes: [],
   });
-  const [storageMedia, setStorageMedia] = useState([]);
-  const [uploadingEpIdx, setUploadingEpIdx] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [imageMode, setImageMode] = useState('url');
@@ -36,35 +33,16 @@ export default function ThumbnailsTab({
   useEffect(() => {
     if (!modalState.open) return;
     setNotice(null);
-    apiFetch('/api/thumbnails/storage-media', {}, { onUnauthorized })
-      .then((res) => (res.ok ? parseSafeJson(res) : null))
-      .then((data) => {
-        if (data?.success && Array.isArray(data.data)) {
-          setStorageMedia(data.data);
-        }
-      })
-      .catch(() => {});
 
     if (isEdit && modalState.video) {
       const existingThumb = modalState.video.videoThumbnail || '';
       setImageMode(existingThumb.startsWith('data:image/') ? 'upload' : 'url');
-      const existingEps = Array.isArray(modalState.video.episodes)
-        ? modalState.video.episodes.map((ep) => ({
-            episodeNumber: ep.episodeNumber,
-            title: ep.title || `ភាគ ${ep.episodeNumber}`,
-            storageChannelId: ep.storageChannelId,
-            storageMessageId: ep.storageMessageId,
-            telegramFileId: ep.telegramFileId || '',
-            storageInput: String(ep.storageMessageId || ''),
-          }))
-        : [];
       setForm({
         videoTitle: modalState.video.videoTitle || '',
         videoThumbnail: existingThumb,
         description: modalState.video.description || '',
         sendAs: modalState.video.sendAs || 'DOCUMENT',
         postTargets: { bot: false, free: false, vip: false, backup: false },
-        episodes: existingEps,
       });
     } else {
       setImageMode('url');
@@ -74,84 +52,23 @@ export default function ThumbnailsTab({
         description: '',
         sendAs: 'DOCUMENT',
         postTargets: { bot: true, free: true, vip: true, backup: true },
-        episodes: [],
       });
     }
-  }, [modalState.open, isEdit, modalState.video, onUnauthorized]);
+  }, [modalState.open, isEdit, modalState.video]);
 
-  const handleAddEpisodeRow = () => {
-    setForm((prev) => {
-      const nextNum =
-        prev.episodes.length > 0
-          ? Math.max(...prev.episodes.map((e) => Number(e.episodeNumber) || 0)) + 1
-          : 1;
-      return {
-        ...prev,
-        episodes: [
-          ...prev.episodes,
-          { episodeNumber: nextNum, title: `ភាគ ${nextNum}`, storageInput: '' },
-        ],
-      };
-    });
-  };
-
-  const handleUpdateEpisodeRow = (idx, patch) => {
-    setForm((prev) => ({
-      ...prev,
-      episodes: prev.episodes.map((ep, i) => (i === idx ? { ...ep, ...patch } : ep)),
-    }));
-  };
-
-  const handleRemoveEpisodeRow = (idx) => {
-    setForm((prev) => ({
-      ...prev,
-      episodes: prev.episodes.filter((_, i) => i !== idx),
-    }));
-  };
-
-  const handleEpisodeFileUpload = async (idx, file) => {
-    if (!file) return;
-    if (file.size > 50 * 1024 * 1024) {
-      setNotice({
-        type: 'error',
-        text: 'ទំហំវីដេអូលើសពី 50MB (Telegram Bot API កំណត់អតិបរមា 50MB — សូម upload ផ្ទាល់ទៅ Storage Channel)',
-      });
-      return;
-    }
-
-    const ep = form.episodes[idx];
-    const formData = new FormData();
-    formData.append('video', file);
-    formData.append('episodeNumber', String(ep?.episodeNumber || idx + 1));
-    formData.append('title', ep?.title || `ភាគ ${idx + 1}`);
-
+  const handleDeleteEpisode = async (videoId, ep) => {
+    if (!window.confirm(`លុប EP ${ep.episodeNumber} (${ep.title || ''})?`)) return;
     try {
-      setUploadingEpIdx(idx);
-      setNotice(null);
       const res = await apiFetch(
-        '/api/thumbnails/upload-episode',
-        { method: 'POST', body: formData },
+        `/api/thumbnails/${videoId}/episodes/${ep.id}`,
+        { method: 'DELETE' },
         { onUnauthorized }
       );
-      const data = await parseSafeJson(res);
-      if (res.ok && data?.success && data.data) {
-        handleUpdateEpisodeRow(idx, {
-          storageInput: String(data.data.storageMessageId),
-          storageChannelId: data.data.storageChannelId,
-          storageMessageId: data.data.storageMessageId,
-          telegramFileId: data.data.telegramFileId || '',
-        });
-        setNotice({
-          type: 'success',
-          text: `បានផ្ទុក ${ep?.title || `EP ${idx + 1}`} ទៅ Storage Channel (#${data.data.storageMessageId}) រួចរាល់!`,
-        });
-      } else {
-        setNotice({ type: 'error', text: data?.error || 'មិនអាច upload វីដេអូទៅ Storage Channel បានទេ' });
+      if (res.ok) {
+        onCreated();
       }
     } catch {
-      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការ upload វីដេអូ' });
-    } finally {
-      setUploadingEpIdx(null);
+      setNotice({ type: 'error', text: 'មិនអាចលុប EP បានទេ' });
     }
   };
 
@@ -341,6 +258,7 @@ export default function ThumbnailsTab({
               <th>ID</th>
               <th>Preview</th>
               <th>ចំណងជើងវីដេអូ</th>
+              <th>Episodes</th>
               <th>Description</th>
               <th>ថ្ងៃបង្កើត</th>
               <th>សកម្មភាព</th>
@@ -349,7 +267,7 @@ export default function ThumbnailsTab({
           <tbody>
             {thumbnails.length === 0 ? (
               <tr>
-                <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '36px' }}>
+                <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '36px' }}>
                   {initialLoading ? 'កំពុងទាញយកទិន្នន័យ...' : 'មិនទាន់មាន Video Thumbnail ក្នុង Database ទេ'}
                 </td>
               </tr>
@@ -373,24 +291,13 @@ export default function ThumbnailsTab({
                       />
                     </a>
                   </td>
-                  <td style={{ fontWeight: 600 }}>
-                    <div>{t.videoTitle}</div>
-                    {Array.isArray(t.episodes) && t.episodes.length > 0 && (
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          marginTop: '4px',
-                          fontSize: '11px',
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          backgroundColor: 'var(--primary-light)',
-                          color: 'var(--primary)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        🎞️ {t.episodes.length} EP
-                      </span>
-                    )}
+                  <td style={{ fontWeight: 600 }}>{t.videoTitle}</td>
+                  <td>
+                    <span
+                      className={`mat-chip ${Array.isArray(t.episodes) && t.episodes.length > 0 ? 'mat-chip-primary' : 'mat-chip-muted'}`}
+                    >
+                      🎞️ {Array.isArray(t.episodes) ? t.episodes.length : 0} EP
+                    </span>
                   </td>
                   <td style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                     {t.description || '-'}
@@ -600,142 +507,30 @@ export default function ThumbnailsTab({
                 ></textarea>
               </div>
 
-              {/* Episodes (Storage Channel -> VIP Comment) */}
-              <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      🎞️ ភាគវីដេអូ (Episodes — Storage Channel)
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                      ជ្រើសពី Storage Channel ឬ Paste Telegram Link (t.me/c/.../123) ដើម្បីឱ្យ Bot Comment ក្រោមវីដេអូ VIP
-                    </div>
+              {/* Read-only list of Episodes fetched from Storage Channel Comments (Edit mode) */}
+              {isEdit && Array.isArray(modalState.video?.episodes) && modalState.video.episodes.length > 0 && (
+                <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-primary)' }}>
+                    🎞️ ភាគដែលបានរក្សាទុកពី Storage Comment ({modalState.video.episodes.length} EP)
                   </div>
-                  <button
-                    type="button"
-                    className="mat-btn"
-                    onClick={handleAddEpisodeRow}
-                    style={{ padding: '6px 10px', fontSize: '12px', backgroundColor: 'var(--primary)', color: '#fff', whiteSpace: 'nowrap' }}
-                  >
-                    + បន្ថែមភាគ (EP)
-                  </button>
-                </div>
-
-                {form.episodes.length === 0 ? (
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                    មិនទាន់មានភាគ (EP) ទេ — ចុច &quot;+ បន្ថែមភាគ&quot; បើវីដេអូនេះមានច្រើនភាគ។
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {form.episodes.map((ep, idx) => (
-                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 1.4fr 34px', gap: '6px', alignItems: 'center' }}>
-                        <input
-                          type="number"
-                          min="1"
-                          placeholder="EP"
-                          value={ep.episodeNumber}
-                          onChange={(e) => handleUpdateEpisodeRow(idx, { episodeNumber: Number(e.target.value) })}
-                          style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '13px' }}
-                        />
-                        <input
-                          type="text"
-                          placeholder="ឈ្មោះភាគ (ឧ. ភាគ ១)"
-                          value={ep.title}
-                          onChange={(e) => handleUpdateEpisodeRow(idx, { title: e.target.value })}
-                          style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '13px' }}
-                        />
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          {storageMedia.length > 0 && (
-                            <select
-                              value={
-                                storageMedia.some(
-                                  (m) => String(m.messageId) === String(ep.storageInput)
-                                )
-                                  ? String(ep.storageInput)
-                                  : ''
-                              }
-                              onChange={(e) => {
-                                const msgId = e.target.value;
-                                const picked = storageMedia.find((m) => String(m.messageId) === msgId);
-                                if (picked) {
-                                  handleUpdateEpisodeRow(idx, {
-                                    storageInput: String(picked.messageId),
-                                    storageChannelId: picked.channelId,
-                                    storageMessageId: picked.messageId,
-                                    telegramFileId: picked.fileId || '',
-                                  });
-                                }
-                              }}
-                              style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '12px', backgroundColor: '#fff' }}
-                            >
-                              <option value="">-- ជ្រើសពី Storage --</option>
-                              {storageMedia.map((m) => (
-                                <option key={`${m.channelId}-${m.messageId}`} value={String(m.messageId)}>
-                                  #{m.messageId} {m.caption || m.fileName || m.mediaType}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                          <input
-                            type="text"
-                            placeholder="Link ឬ Msg ID (ឧ. 45 ឬ https://t.me/c/.../45)"
-                            value={ep.storageInput}
-                            onChange={(e) =>
-                              handleUpdateEpisodeRow(idx, {
-                                storageInput: e.target.value,
-                                storageChannelId: undefined,
-                                storageMessageId: undefined,
-                              })
-                            }
-                            style={{ padding: '7px 8px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '12px' }}
-                          />
-                          <label
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '6px',
-                              padding: '5px 8px',
-                              borderRadius: '6px',
-                              border: '1px dashed var(--primary)',
-                              backgroundColor: uploadingEpIdx === idx ? '#e0e7ff' : '#fff',
-                              color: 'var(--primary)',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: uploadingEpIdx === idx ? 'wait' : 'pointer',
-                            }}
-                          >
-                            {uploadingEpIdx === idx
-                              ? '⏳ កំពុងផ្ទុកទៅ Storage...'
-                              : ep.storageMessageId
-                              ? `✅ រួចរាល់ (#${ep.storageMessageId}) — ផ្លាស់ប្ដូរ File`
-                              : '📤 Upload Video File (≤ 50MB)'}
-                            <input
-                              type="file"
-                              accept="video/*"
-                              disabled={uploadingEpIdx !== null}
-                              style={{ display: 'none' }}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = '';
-                                if (file) handleEpisodeFileUpload(idx, file);
-                              }}
-                            />
-                          </label>
-                        </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
+                    {modalState.video.episodes.map((ep) => (
+                      <div key={ep.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 8px', backgroundColor: '#fff', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
+                        <span>
+                          <strong>EP {ep.episodeNumber}</strong> — {ep.title || `ភាគ ${ep.episodeNumber}`}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => handleRemoveEpisodeRow(idx)}
-                          title="លុបភាគ"
-                          style={{ padding: '6px', borderRadius: '6px', border: 'none', backgroundColor: '#fee2e2', color: '#b91c1c', cursor: 'pointer' }}
+                          onClick={() => handleDeleteEpisode(modalState.video.id, ep)}
+                          style={{ padding: '2px 8px', borderRadius: '4px', border: 'none', backgroundColor: '#fee2e2', color: '#b91c1c', cursor: 'pointer', fontSize: '11px' }}
                         >
-                          ✕
+                          លុប
                         </button>
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
               {!isEdit && (
                 <>

@@ -638,6 +638,7 @@ export const postVideoToTargets = async (
   if (targets?.free) selectedRoles.push('FREE');
   if (targets?.vip) selectedRoles.push('VIP');
   if (targets?.backup) selectedRoles.push('BACKUP');
+  if (targets?.storage) selectedRoles.push('STORAGE');
 
   const postedChannels = [];
   const failedChannels = [];
@@ -676,6 +677,10 @@ export const postVideoToTargets = async (
     if (targets?.vip && !channelRows.some((c) => c.role === 'VIP') && activeChannelId && !seenIds.has(activeChannelId)) {
       seenIds.add(activeChannelId);
       targetList.push({ name: 'NIKA VIP', role: 'VIP', channelId: activeChannelId });
+    }
+    if (targets?.storage && !channelRows.some((c) => c.role === 'STORAGE') && activeStorageChannelId && !seenIds.has(activeStorageChannelId)) {
+      seenIds.add(activeStorageChannelId);
+      targetList.push({ name: 'NIKA Storage', role: 'STORAGE', channelId: activeStorageChannelId });
     }
 
     for (const target of targetList) {

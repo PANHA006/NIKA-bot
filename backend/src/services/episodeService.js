@@ -1,8 +1,11 @@
-import fsp from 'node:fs/promises';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
-import { getActiveChannelId, getActiveStorageChannelId } from './channelService.js';
+import {
+  getActiveChannelId,
+  getActiveStorageChannelId,
+  getChannelDiscussionId,
+} from './channelService.js';
 
 const isVipSentPost = (post, vipChannelId) =>
   Boolean(
@@ -11,6 +14,21 @@ const isVipSentPost = (post, vipChannelId) =>
         post.targetType === 'VIP' ||
         (vipChannelId && String(post.chatId) === String(vipChannelId)))
   );
+
+const isStorageSentPost = (post, storageChannelId) =>
+  Boolean(
+    post &&
+      (post.role === 'STORAGE' ||
+        post.targetType === 'STORAGE' ||
+        (storageChannelId && String(post.chatId) === String(storageChannelId)))
+  );
+
+const parseEpisodeNumberFromCaption = (caption) => {
+  const match = String(caption || '').match(/(?:ep|episode|ភាគ)\s*#?\s*(\d+)/i);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -304,8 +322,8 @@ export const postPendingEpisodesToDiscussion = async (
 };
 
 /**
- * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group ទៅ VideoThumbnail (VIP Channel)
- * រួចបាញ់ EP ទាំងអស់ចូល Comment ដោយស្វ័យប្រវត្តិ
+ * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group (VIP ឬ STORAGE) ទៅ VideoThumbnail
+ * បើជា VIP Discussion Thread នឹងបាញ់ EP ដែលរង់ចាំចូល Comment ដោយស្វ័យប្រវត្តិ
  */
 export const linkDiscussionPostToVideo = async (
   { mainChannelId, channelMessageId, discussionChatId, discussionMessageId },
@@ -321,29 +339,32 @@ export const linkDiscussionPostToVideo = async (
   });
 
   const vipChannelId = getActiveChannelId();
+  const storageChannelId = await resolveStorageChannelId();
+
+  const matchesTargetPost = (p) =>
+    (isVipSentPost(p, vipChannelId) || isStorageSentPost(p, storageChannelId)) &&
+    String(p.chatId) === String(mainChannelId) &&
+    Number(p.messageId) === Number(channelMessageId);
+
   const matchedVideo = recentVideos.find((v) => {
     const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
-    return posts.some(
-      (p) =>
-        isVipSentPost(p, vipChannelId) &&
-        String(p.chatId) === String(mainChannelId) &&
-        Number(p.messageId) === Number(channelMessageId)
-    );
+    return posts.some(matchesTargetPost);
   });
 
   if (!matchedVideo) return null;
 
+  let linkedRole = null;
   const updatedPosts = (Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : []).map(
-    (p) =>
-      isVipSentPost(p, vipChannelId) &&
-      String(p.chatId) === String(mainChannelId) &&
-      Number(p.messageId) === Number(channelMessageId)
-        ? {
-            ...p,
-            discussionChatId: String(discussionChatId),
-            discussionMessageId: Number(discussionMessageId),
-          }
-        : p
+    (p) => {
+      if (!matchesTargetPost(p)) return p;
+      linkedRole = isStorageSentPost(p, storageChannelId) ? 'STORAGE' : 'VIP';
+      return {
+        ...p,
+        role: p.role || linkedRole,
+        discussionChatId: String(discussionChatId),
+        discussionMessageId: Number(discussionMessageId),
+      };
+    }
   );
 
   await prisma.videoThumbnail.update({
@@ -352,104 +373,123 @@ export const linkDiscussionPostToVideo = async (
   });
 
   const postResult = await postPendingEpisodesToDiscussion(matchedVideo.id, telegram);
-  return { videoId: matchedVideo.id, ...postResult };
+  return { videoId: matchedVideo.id, linkedRole, ...postResult };
 };
 
 /**
- * បង្ហោះ File វីដេអូ EP ពី Admin Dashboard ទៅ Telegram Storage Channel (≤ 50MB)
- * រួចកត់ត្រាចូល storage_media និងលុប temp file វិញជានិច្ច
+ * ចាប់វីដេអូ EP ដែល Admin ផ្ញើចូល Comment ក្រោម Video នៅក្នុង Storage Discussion Group
+ * រួចរក្សាទុកចូល Database (video_episodes) និងបាញ់ទៅ Comment VIP Channel ស្វ័យប្រវត្តិ
  */
-export const uploadEpisodeFileToStorageChannel = async (
-  { filePath, originalName = 'episode.mp4', title = '', episodeNumber = 1 },
-  telegram = bot.telegram
-) => {
-  if (!filePath) {
-    throw new Error('រកមិនឃើញ File វីដេអូសម្រាប់ upload ទេ');
-  }
+export const ingestEpisodeFromStorageComment = async (message, telegram = bot.telegram) => {
+  if (!message?.chat?.id || !message?.message_id) return null;
 
+  const media = message.video || message.document;
+  if (!media?.file_id) return null;
+
+  const threadMsgId = Number(message.reply_to_message?.message_id || message.message_thread_id);
+  if (!Number.isInteger(threadMsgId) || threadMsgId <= 0) return null;
+
+  const chatId = String(message.chat.id);
   const storageChannelId = await resolveStorageChannelId();
-  if (!storageChannelId) {
-    await fsp.unlink(filePath).catch(() => {});
-    const err = new Error('មិនទាន់បានកំណត់ STORAGE_CHANNEL_ID ទេ — សូមកំណត់ក្នុង .env ឬ Channels');
-    err.statusCode = 400;
-    throw err;
+  const configuredDiscussionId =
+    process.env.STORAGE_DISCUSSION_CHAT_ID?.trim() ||
+    (storageChannelId ? getChannelDiscussionId(storageChannelId) : null);
+
+  if (configuredDiscussionId && String(configuredDiscussionId) !== chatId) {
+    return null;
   }
 
-  const cleanTitle = String(title || '').trim() || `ភាគ ${episodeNumber}`;
-  const caption = `🎞️ <b>${escapeHtml(cleanTitle)}</b>`;
+  const recentVideos = await prisma.videoThumbnail.findMany({
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+    include: {
+      episodes: {
+        orderBy: { episodeNumber: 'asc' },
+      },
+    },
+  });
 
-  try {
-    const fileBuffer = await fsp.readFile(filePath);
-    let sent = null;
-    let mediaType = 'VIDEO';
+  const matchedVideo = recentVideos.find((v) => {
+    const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
+    return posts.some(
+      (p) =>
+        isStorageSentPost(p, storageChannelId) &&
+        String(p.discussionChatId || '') === chatId &&
+        Number(p.discussionMessageId) === threadMsgId
+    );
+  });
 
-    try {
-      sent = await withTelegramRetry(() =>
-        telegram.sendVideo(
-          storageChannelId,
-          { source: fileBuffer, filename: originalName },
-          { caption, parse_mode: 'HTML', supports_streaming: true }
-        )
-      );
-    } catch (videoErr) {
-      console.warn('⚠️ sendVideo បរាជ័យ សាកល្បង sendDocument:', videoErr.message);
-      mediaType = 'DOCUMENT';
-      sent = await withTelegramRetry(() =>
-        telegram.sendDocument(
-          storageChannelId,
-          { source: fileBuffer, filename: originalName },
-          { caption, parse_mode: 'HTML' }
-        )
-      );
-    }
+  if (!matchedVideo) return null;
 
-    const media = sent?.video || sent?.document || {};
-    const messageId = Number(sent?.message_id);
-    if (!Number.isInteger(messageId) || messageId <= 0) {
-      throw new Error('Telegram មិនបានត្រឡប់ message_id មកវិញទេ');
-    }
-
-    if (prisma.storageMedia?.upsert) {
-      await prisma.storageMedia
-        .upsert({
-          where: {
-            channelId_messageId: {
-              channelId: String(storageChannelId),
-              messageId,
-            },
-          },
-          update: {
-            fileId: media.file_id || null,
-            fileUniqueId: media.file_unique_id || null,
-            mediaType,
-            fileName: media.file_name || originalName,
-            caption: cleanTitle,
-            duration: Number.isFinite(media.duration) ? media.duration : null,
-            isAssigned: true,
-          },
-          create: {
-            channelId: String(storageChannelId),
-            messageId,
-            fileId: media.file_id || null,
-            fileUniqueId: media.file_unique_id || null,
-            mediaType,
-            fileName: media.file_name || originalName,
-            caption: cleanTitle,
-            duration: Number.isFinite(media.duration) ? media.duration : null,
-            isAssigned: true,
-          },
-        })
-        .catch(() => {});
-    }
-
-    return {
-      storageChannelId: String(storageChannelId),
-      storageMessageId: messageId,
-      telegramFileId: media.file_id || null,
-      fileName: media.file_name || originalName,
-      mediaType,
-    };
-  } finally {
-    await fsp.unlink(filePath).catch(() => {});
+  const existingEps = Array.isArray(matchedVideo.episodes) ? matchedVideo.episodes : [];
+  const duplicate = existingEps.find(
+    (ep) =>
+      String(ep.storageChannelId) === chatId &&
+      Number(ep.storageMessageId) === Number(message.message_id)
+  );
+  if (duplicate) {
+    return { videoId: matchedVideo.id, episode: duplicate, duplicate: true };
   }
+
+  const usedNumbers = new Set(existingEps.map((ep) => Number(ep.episodeNumber)));
+  const parsedFromCaption = parseEpisodeNumberFromCaption(message.caption);
+  const nextSeq =
+    existingEps.length > 0
+      ? Math.max(...existingEps.map((ep) => Number(ep.episodeNumber) || 0)) + 1
+      : 1;
+  const episodeNumber =
+    parsedFromCaption && !usedNumbers.has(parsedFromCaption) ? parsedFromCaption : nextSeq;
+
+  const title =
+    (message.caption ? String(message.caption).trim().slice(0, 120) : '') ||
+    `ភាគ ${episodeNumber}`;
+
+  const createdEpisode = await prisma.videoEpisode.create({
+    data: {
+      videoId: matchedVideo.id,
+      episodeNumber,
+      title,
+      storageChannelId: chatId,
+      storageMessageId: Number(message.message_id),
+      telegramFileId: media.file_id,
+    },
+  });
+
+  await prisma.storageMedia
+    .upsert({
+      where: {
+        channelId_messageId: {
+          channelId: chatId,
+          messageId: Number(message.message_id),
+        },
+      },
+      update: {
+        fileId: media.file_id,
+        fileUniqueId: media.file_unique_id || null,
+        mediaType: message.video ? 'VIDEO' : 'DOCUMENT',
+        fileName: media.file_name || null,
+        caption: title,
+        duration: Number.isFinite(media.duration) ? media.duration : null,
+        isAssigned: true,
+      },
+      create: {
+        channelId: chatId,
+        messageId: Number(message.message_id),
+        fileId: media.file_id,
+        fileUniqueId: media.file_unique_id || null,
+        mediaType: message.video ? 'VIDEO' : 'DOCUMENT',
+        fileName: media.file_name || null,
+        caption: title,
+        duration: Number.isFinite(media.duration) ? media.duration : null,
+        isAssigned: true,
+      },
+    })
+    .catch(() => {});
+
+  const vipCommentResult = await postPendingEpisodesToDiscussion(matchedVideo.id, telegram);
+  return {
+    videoId: matchedVideo.id,
+    episode: createdEpisode,
+    vipCommentResult,
+  };
 };

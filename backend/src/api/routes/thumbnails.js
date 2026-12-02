@@ -1,5 +1,3 @@
-import os from 'node:os';
-import multer from 'multer';
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { createVideoThumbnail } from '../../services/videoThumbnailService.js';
@@ -13,16 +11,10 @@ import { uploadDataUrlToObjectStorage } from '../../services/storageService.js';
 import {
   postPendingEpisodesToDiscussion,
   syncEpisodesForVideo,
-  uploadEpisodeFileToStorageChannel,
 } from '../../services/episodeService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
-const MAX_EPISODE_UPLOAD_BYTES = 50 * 1024 * 1024; // Telegram Bot API 50MB limit
-const episodeUpload = multer({
-  dest: os.tmpdir(),
-  limits: { fileSize: MAX_EPISODE_UPLOAD_BYTES },
-});
 
 const getVideoSyncThreshold = () => {
   const raw = Number(process.env.VIDEO_POST_SYNC_THRESHOLD);
@@ -90,36 +82,6 @@ router.get('/storage-media', async (req, res) => {
   }
 });
 
-// POST /api/thumbnails/upload-episode - Upload File វីដេអូ EP ទៅ Telegram Storage Channel (≤ 50MB)
-router.post('/upload-episode', (req, res) => {
-  episodeUpload.single('video')(req, res, async (uploadErr) => {
-    if (uploadErr) {
-      const msg =
-        uploadErr.code === 'LIMIT_FILE_SIZE'
-          ? 'ទំហំវីដេអូលើសពី 50MB (Telegram Bot API កំណត់អតិបរមា 50MB — សូម upload ផ្ទាល់ទៅ Storage Channel សម្រាប់ file ធំ)'
-          : uploadErr.message;
-      return res.status(400).json({ success: false, error: msg });
-    }
-
-    if (!req.file) {
-      return res.status(400).json({ success: false, error: 'សូមជ្រើសរើស File វីដេអូ' });
-    }
-
-    try {
-      const result = await uploadEpisodeFileToStorageChannel({
-        filePath: req.file.path,
-        originalName: req.file.originalname,
-        title: req.body?.title,
-        episodeNumber: Number(req.body?.episodeNumber) || 1,
-      });
-      return res.json({ success: true, data: result });
-    } catch (error) {
-      const status = Number(error.statusCode) || 500;
-      return res.status(status).json({ success: false, error: error.message });
-    }
-  });
-});
-
 // POST /api/thumbnails - បង្កើត Thumbnail ថ្មី
 router.post('/', async (req, res) => {
   try {
@@ -151,12 +113,14 @@ router.post('/', async (req, res) => {
           free: Boolean(req.body.postTargets.free),
           vip: Boolean(req.body.postTargets.vip),
           backup: Boolean(req.body.postTargets.backup),
+          storage: req.body.postTargets.storage !== false,
         }
       : req.body.postToChannel === false
-      ? { bot: false, free: false, vip: false, backup: false }
-      : { bot: true, free: true, vip: true, backup: true };
+      ? { bot: false, free: false, vip: false, backup: false, storage: false }
+      : { bot: true, free: true, vip: true, backup: true, storage: true };
 
-    const anyTargetSelected = targets.bot || targets.free || targets.vip || targets.backup;
+    const anyTargetSelected =
+      targets.bot || targets.free || targets.vip || targets.backup || targets.storage;
 
     // 🧵 បើផ្ញើទៅ Bot DM ហើយអ្នកទទួលច្រើន → ដាក់ក្នុង Queue ជំនួសការផ្ញើក្នុង Request
     if (anyTargetSelected && targets.bot && jobQueue.isReady()) {
@@ -240,36 +204,6 @@ router.get('/storage-media', async (req, res) => {
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
-});
-
-// POST /api/thumbnails/upload-episode - Upload File វីដេអូ EP ទៅ Telegram Storage Channel (≤ 50MB)
-router.post('/upload-episode', (req, res) => {
-  episodeUpload.single('video')(req, res, async (uploadErr) => {
-    if (uploadErr) {
-      const msg =
-        uploadErr.code === 'LIMIT_FILE_SIZE'
-          ? 'ទំហំវីដេអូលើសពី 50MB (Telegram Bot API កំណត់អតិបរមា 50MB — សូម upload ផ្ទាល់ទៅ Storage Channel សម្រាប់ file ធំ)'
-          : uploadErr.message;
-      return res.status(400).json({ success: false, error: msg });
-    }
-
-    if (!req.file) {
-      return res.status(400).json({ success: false, error: 'សូមជ្រើសរើស File វីដេអូ' });
-    }
-
-    try {
-      const result = await uploadEpisodeFileToStorageChannel({
-        filePath: req.file.path,
-        originalName: req.file.originalname,
-        title: req.body?.title,
-        episodeNumber: Number(req.body?.episodeNumber) || 1,
-      });
-      return res.json({ success: true, data: result });
-    } catch (error) {
-      const status = Number(error.statusCode) || 500;
-      return res.status(status).json({ success: false, error: error.message });
-    }
-  });
 });
 
 // PUT /api/thumbnails/:id - កែប្រែ Video Thumbnail និងកែ Post លើ Telegram ផងដែរ

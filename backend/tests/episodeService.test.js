@@ -1,6 +1,3 @@
-import os from 'node:os';
-import path from 'node:path';
-import fs from 'node:fs/promises';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
@@ -9,12 +6,12 @@ import {
   setActiveStorageChannelId,
 } from '../src/services/channelService.js';
 import {
+  ingestEpisodeFromStorageComment,
   linkDiscussionPostToVideo,
   parseTelegramMessageLink,
   postPendingEpisodesToDiscussion,
   saveStorageMediaFromChannelPost,
   syncEpisodesForVideo,
-  uploadEpisodeFileToStorageChannel,
 } from '../src/services/episodeService.js';
 
 describe('Video Episodes & Storage Channel', () => {
@@ -232,63 +229,144 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(res.reason, 'No VIP discussion thread linked yet');
   });
 
-  it('uploads episode file to STORAGE channel, saves storageMedia, and removes temp file', async () => {
-    const tmpFile = path.join(os.tmpdir(), `nika-ep-test-${Date.now()}.mp4`);
-    await fs.writeFile(tmpFile, 'fake-mp4-content');
-
-    const upserts = [];
+  it('links STORAGE auto-forward discussion thread without posting VIP comments yet', async () => {
+    let savedSentPosts = null;
     prisma.channel = {
       findFirst: async () => ({ channelId: '-1005850396273' }),
     };
+    prisma.videoThumbnail = {
+      findMany: async () => [
+        {
+          id: 9,
+          videoTitle: 'Storage Linked Video',
+          sentPosts: [
+            { chatId: '-1005850396273', messageId: 300, method: 'document', targetType: 'channel', role: 'STORAGE' },
+          ],
+        },
+      ],
+      update: async ({ data }) => {
+        savedSentPosts = data.sentPosts;
+        return { id: 9, sentPosts: savedSentPosts };
+      },
+      findUnique: async () => ({
+        id: 9,
+        videoTitle: 'Storage Linked Video',
+        sentPosts: savedSentPosts,
+        episodes: [],
+      }),
+    };
+
+    const res = await linkDiscussionPostToVideo({
+      mainChannelId: '-1005850396273',
+      channelMessageId: 300,
+      discussionChatId: '-1005947069889',
+      discussionMessageId: 401,
+    });
+
+    assert.equal(res.videoId, 9);
+    assert.equal(res.linkedRole, 'STORAGE');
+    assert.equal(savedSentPosts[0].discussionChatId, '-1005947069889');
+    assert.equal(savedSentPosts[0].discussionMessageId, 401);
+  });
+
+  it('ingests EP video from Storage Discussion Comment, stores in DB, and posts to VIP Comment', async () => {
+    process.env.STORAGE_DISCUSSION_CHAT_ID = '-1005947069889';
+    prisma.channel = {
+      findFirst: async () => ({ channelId: '-1005850396273' }),
+    };
+
+    const createdEpisode = {
+      id: 21,
+      videoId: 9,
+      episodeNumber: 1,
+      title: 'EP 1 - ភាគដំបូង',
+      storageChannelId: '-1005947069889',
+      storageMessageId: 455,
+      telegramFileId: 'FILE_455',
+      postedComments: [],
+    };
+
+    prisma.videoThumbnail = {
+      findMany: async () => [
+        {
+          id: 9,
+          videoTitle: 'រឿងថ្មី',
+          sentPosts: [
+            {
+              chatId: '-1005850396273',
+              messageId: 300,
+              role: 'STORAGE',
+              discussionChatId: '-1005947069889',
+              discussionMessageId: 401,
+            },
+            {
+              chatId: '-1005691131194',
+              messageId: 100,
+              role: 'VIP',
+              discussionChatId: '-100444555666',
+              discussionMessageId: 505,
+            },
+          ],
+          episodes: [],
+        },
+      ],
+      findUnique: async () => ({
+        id: 9,
+        videoTitle: 'រឿងថ្មី',
+        sentPosts: [
+          {
+            chatId: '-1005691131194',
+            messageId: 100,
+            role: 'VIP',
+            discussionChatId: '-100444555666',
+            discussionMessageId: 505,
+          },
+        ],
+        episodes: [createdEpisode],
+      }),
+    };
+
+    const epUpdates = [];
+    prisma.videoEpisode = {
+      create: async ({ data }) => ({ ...createdEpisode, ...data }),
+      update: async (args) => {
+        epUpdates.push(args);
+        return args;
+      },
+    };
     prisma.storageMedia = {
-      upsert: async (args) => {
-        upserts.push(args.create);
-        return { id: 1, ...args.create };
-      },
+      upsert: async () => ({}),
     };
 
+    const copied = [];
     const mockTelegram = {
-      sendVideo: async (chatId, media, extra) => {
-        assert.equal(chatId, '-1005850396273');
-        assert.equal(media.filename, 'ep1.mp4');
-        assert.match(extra.caption, /ភាគ ១/);
-        return {
-          message_id: 77,
-          video: { file_id: 'TG_FILE_77', file_unique_id: 'UNIQ_77', file_name: 'ep1.mp4', duration: 60 },
-        };
+      copyMessage: async (chatId, fromChatId, messageId, extra) => {
+        copied.push({ chatId, fromChatId, messageId, extra });
+        return { message_id: 999 };
       },
     };
 
-    const result = await uploadEpisodeFileToStorageChannel(
-      { filePath: tmpFile, originalName: 'ep1.mp4', title: 'ភាគ ១', episodeNumber: 1 },
+    const res = await ingestEpisodeFromStorageComment(
+      {
+        chat: { id: -1005947069889, type: 'supergroup' },
+        message_id: 455,
+        reply_to_message: { message_id: 401 },
+        caption: 'EP 1 - ភាគដំបូង',
+        video: { file_id: 'FILE_455', file_unique_id: 'U455', duration: 600 },
+      },
       mockTelegram
     );
 
-    assert.equal(result.storageChannelId, '-1005850396273');
-    assert.equal(result.storageMessageId, 77);
-    assert.equal(result.telegramFileId, 'TG_FILE_77');
-    assert.equal(upserts.length, 1);
+    assert.equal(res.videoId, 9);
+    assert.equal(res.episode.episodeNumber, 1);
+    assert.equal(res.vipCommentResult.postedCount, 1);
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].chatId, '-100444555666');
+    assert.equal(copied[0].fromChatId, '-1005947069889');
+    assert.equal(copied[0].messageId, 455);
+    assert.equal(copied[0].extra.reply_to_message_id, 505);
+    assert.equal(epUpdates.length, 1);
 
-    await assert.rejects(() => fs.access(tmpFile));
-  });
-
-  it('throws 400 and removes temp file when STORAGE_CHANNEL_ID is not configured', async () => {
-    delete process.env.STORAGE_CHANNEL_ID;
-    setActiveStorageChannelId(null);
-    prisma.channel = { findFirst: async () => null };
-    const tmpFile = path.join(os.tmpdir(), `nika-ep-missing-${Date.now()}.mp4`);
-    await fs.writeFile(tmpFile, 'fake-mp4-content');
-
-    await assert.rejects(
-      () =>
-        uploadEpisodeFileToStorageChannel({
-          filePath: tmpFile,
-          originalName: 'ep1.mp4',
-          episodeNumber: 1,
-        }),
-      (err) => err.statusCode === 400
-    );
-
-    await assert.rejects(() => fs.access(tmpFile));
+    delete process.env.STORAGE_DISCUSSION_CHAT_ID;
   });
 });
