@@ -100,7 +100,26 @@ export const setActiveStorageChannelId = (id) => {
 export const seedDefaultChannelsIfEmpty = async () => {
   try {
     const count = await prisma.channel.count();
-    if (count > 0) return;
+    if (count > 0) {
+      if (activeStorageChannelId) {
+        const storageCount = await prisma.channel.count({ where: { role: 'STORAGE' } });
+        if (storageCount === 0) {
+          await prisma.channel.upsert({
+            where: { channelId: activeStorageChannelId },
+            update: {},
+            create: {
+              name: 'NIKA Video Storage',
+              channelId: activeStorageChannelId,
+              role: 'STORAGE',
+              status: 'LIVE',
+              isActive: true,
+              description: 'Channel សម្រាប់ផ្ទុកឯកសារវីដេអូ (Database Storage)',
+            },
+          });
+        }
+      }
+      return;
+    }
 
     const defaults = [];
     if (activeChannelId) {
