@@ -51,7 +51,7 @@ router.get('/', async (req, res) => {
 
     const enrichedChannels = await Promise.all(
       channels.map(async (ch) => {
-        let linkedChatId = getChannelDiscussionId(ch.channelId);
+        let linkedChatId = getChannelDiscussionId(ch.channelId) || ch.discussionChatId || null;
         // F15 — បើ getChat បរាជ័យថ្មីៗ (negative cache) មិនត្រូវវាយ Telegram ម្ដងទៀតទេ
         if (
           linkedChatId === null &&
@@ -63,6 +63,11 @@ router.get('/', async (req, res) => {
             const chat = await bot.telegram.getChat(ch.channelId);
             linkedChatId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
             setChannelDiscussionId(ch.channelId, linkedChatId);
+            if (linkedChatId && linkedChatId !== ch.discussionChatId) {
+              await prisma.channel
+                .update({ where: { id: ch.id }, data: { discussionChatId: linkedChatId } })
+                .catch(() => {});
+            }
           } catch {
             // ចងចាំការបរាជ័យ ៥ នាទី ដើម្បីកាត់បន្ថយការហៅ Telegram ពេល dashboard poll
             markChatLookupFailure(ch.channelId);
@@ -94,11 +99,19 @@ router.get('/', async (req, res) => {
 // POST /api/channels - បន្ថែម Channel ថ្មី (ឧ. NIKA Backup)
 router.post('/', async (req, res) => {
   try {
-    const { name, channelId, role = 'BACKUP', status = 'LIVE', description = '' } = req.body || {};
+    const {
+      name,
+      channelId,
+      role = 'BACKUP',
+      status = 'LIVE',
+      description = '',
+      discussionChatId = '',
+    } = req.body || {};
     const cleanName = String(name || '').trim();
     const cleanChannelId = String(channelId || '').trim();
     const cleanRole = String(role || 'BACKUP').trim().toUpperCase();
     const cleanStatus = String(status || 'LIVE').trim().toUpperCase();
+    let cleanDiscussionId = String(discussionChatId || '').trim() || null;
 
     if (!cleanName || !cleanChannelId) {
       return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID គឺចាំបាច់' });
@@ -115,6 +128,15 @@ router.post('/', async (req, res) => {
       return res.status(409).json({ success: false, error: 'Channel ID នេះមានក្នុងប្រព័ន្ធរួចហើយ' });
     }
 
+    if (!cleanDiscussionId && cleanStatus === 'LIVE' && bot?.telegram?.getChat) {
+      try {
+        const chat = await bot.telegram.getChat(cleanChannelId);
+        cleanDiscussionId = chat?.linked_chat_id ? String(chat.linked_chat_id) : null;
+      } catch {
+        // ignore auto-detect failure on create
+      }
+    }
+
     const created = await prisma.channel.create({
       data: {
         name: cleanName,
@@ -122,11 +144,22 @@ router.post('/', async (req, res) => {
         role: cleanRole,
         status: cleanStatus,
         isActive: cleanStatus === 'LIVE',
+        discussionChatId: cleanDiscussionId,
         description: String(description || '').trim() || null,
       },
     });
+    if (cleanDiscussionId) {
+      setChannelDiscussionId(cleanChannelId, cleanDiscussionId);
+    }
 
-    return res.status(201).json({ success: true, data: created });
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...created,
+        linkedChatId: cleanDiscussionId,
+        commentsEnabled: Boolean(cleanDiscussionId),
+      },
+    });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -145,11 +178,15 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
     }
 
-    const { name, channelId, role, status, description } = req.body || {};
+    const { name, channelId, role, status, description, discussionChatId } = req.body || {};
     const cleanName = name !== undefined ? String(name).trim() : existing.name;
     const cleanChannelId = channelId !== undefined ? String(channelId).trim() : existing.channelId;
     const cleanRole = role !== undefined ? String(role).trim().toUpperCase() : existing.role;
     const cleanStatus = status !== undefined ? String(status).trim().toUpperCase() : existing.status;
+    const cleanDiscussionId =
+      discussionChatId !== undefined
+        ? String(discussionChatId || '').trim() || null
+        : existing.discussionChatId;
 
     if (!cleanName || !cleanChannelId) {
       return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID មិនអាចទទេបានទេ' });
@@ -163,11 +200,20 @@ router.put('/:id', async (req, res) => {
         role: VALID_ROLES.has(cleanRole) ? cleanRole : existing.role,
         status: VALID_STATUSES.has(cleanStatus) ? cleanStatus : existing.status,
         isActive: cleanStatus === 'LIVE',
+        discussionChatId: cleanDiscussionId,
         description: description !== undefined ? String(description || '').trim() || null : existing.description,
       },
     });
+    setChannelDiscussionId(cleanChannelId, cleanDiscussionId);
 
-    return res.json({ success: true, data: updated });
+    return res.json({
+      success: true,
+      data: {
+        ...updated,
+        linkedChatId: cleanDiscussionId,
+        commentsEnabled: Boolean(cleanDiscussionId),
+      },
+    });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
@@ -217,11 +263,13 @@ router.post('/:id/check', async (req, res) => {
       checkMessage = `Channel មានបញ្ហា ឬត្រូវបាន Ban (${tgErr.message})`;
     }
 
+    const effectiveLinkedId = linkedChatId || channel.discussionChatId || null;
     const updated = await prisma.channel.update({
       where: { id },
       data: {
         status: nextStatus,
         isActive: nextStatus === 'LIVE',
+        ...(linkedChatId ? { discussionChatId: linkedChatId } : {}),
       },
     });
 
@@ -229,8 +277,8 @@ router.post('/:id/check', async (req, res) => {
       success: true,
       data: {
         ...updated,
-        linkedChatId,
-        commentsEnabled: Boolean(linkedChatId),
+        linkedChatId: effectiveLinkedId,
+        commentsEnabled: Boolean(effectiveLinkedId),
       },
       message: checkMessage,
     });

@@ -202,6 +202,9 @@ export const loadActiveChannelsFromDb = async () => {
       if (ch.role === 'SERVICE') activeServiceChannelId = ch.channelId;
       if (ch.role === 'FREE') activeFreeChannelId = ch.channelId;
       if (ch.role === 'STORAGE') activeStorageChannelId = ch.channelId;
+      if (ch.discussionChatId) {
+        setChannelDiscussionId(ch.channelId, ch.discussionChatId);
+      }
     }
   } catch (err) {
     console.warn('⚠️ Could not load active channels from DB:', err.message);
@@ -593,9 +596,13 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
     for (const ch of channels) {
       checkedCount += 1;
       let nextStatus = 'LIVE';
+      let detectedDiscussionId = ch.discussionChatId || null;
       try {
         const chatInfo = await telegram.getChat(ch.channelId);
-        setChannelDiscussionId(ch.channelId, chatInfo?.linked_chat_id || null);
+        if (chatInfo?.linked_chat_id) {
+          detectedDiscussionId = String(chatInfo.linked_chat_id);
+        }
+        setChannelDiscussionId(ch.channelId, detectedDiscussionId);
         liveCount += 1;
       } catch {
         setChannelDiscussionId(ch.channelId, null);
@@ -603,12 +610,18 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
         bannedCount += 1;
       }
 
-      if (ch.status !== nextStatus || ch.isActive !== (nextStatus === 'LIVE')) {
+      const nextIsActive = nextStatus === 'LIVE';
+      if (
+        ch.status !== nextStatus ||
+        ch.isActive !== nextIsActive ||
+        (detectedDiscussionId && detectedDiscussionId !== ch.discussionChatId)
+      ) {
         await prisma.channel.update({
           where: { id: ch.id },
           data: {
             status: nextStatus,
-            isActive: nextStatus === 'LIVE',
+            isActive: nextIsActive,
+            ...(detectedDiscussionId ? { discussionChatId: detectedDiscussionId } : {}),
           },
         });
       }

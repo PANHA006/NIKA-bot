@@ -14,6 +14,7 @@ export default function ChannelModal({
   const [channelId, setChannelId] = useState('');
   const [role, setRole] = useState('BACKUP');
   const [status, setStatus] = useState('LIVE');
+  const [discussionChatId, setDiscussionChatId] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -26,12 +27,14 @@ export default function ChannelModal({
       setChannelId(selectedChannel.channelId || '');
       setRole(selectedChannel.role || 'BACKUP');
       setStatus(selectedChannel.status || 'LIVE');
+      setDiscussionChatId(selectedChannel.discussionChatId || selectedChannel.linkedChatId || '');
       setDescription(selectedChannel.description || '');
     } else {
       setName('');
       setChannelId('');
       setRole('BACKUP');
       setStatus('LIVE');
+      setDiscussionChatId('');
       setDescription('');
     }
   }, [isOpen, isEdit, selectedChannel]);
@@ -60,6 +63,7 @@ export default function ChannelModal({
             channelId: channelId.trim(),
             role,
             status,
+            discussionChatId: discussionChatId.trim(),
             description: description.trim(),
           }),
         },
@@ -180,6 +184,22 @@ export default function ChannelModal({
                 <option value="BANNED">🚫 BANNED</option>
               </select>
             </div>
+          </div>
+
+          <div style={{ marginBottom: '14px' }}>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              Discussion Group ID (Optional — Comments)
+            </label>
+            <input
+              type="text"
+              placeholder="ឧ. -1005947069889 (ទុកទទេដើម្បីទាញស្វ័យប្រវត្តិ)"
+              value={discussionChatId}
+              onChange={(e) => setDiscussionChatId(e.target.value)}
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px' }}
+            />
+            <small style={{ display: 'block', marginTop: '4px', color: 'var(--text-secondary)', fontSize: '11px' }}>
+              * សូមភ្ជាប់ Discussion Group ក្នុង Telegram Channel Settings ជាមុន រួចចុច 🔍 Check ឬបញ្ចូល ID នៅទីនេះ។
+            </small>
           </div>
 
           <div style={{ marginBottom: '20px' }}>

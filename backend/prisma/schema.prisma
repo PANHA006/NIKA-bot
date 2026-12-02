@@ -151,15 +151,16 @@ model StorageMedia {
 }
 
 model Channel {
-  id          Int      @id @default(autoincrement())
-  name        String   @map("name")
-  channelId   String   @unique @map("channel_id")
-  role        String   @default("BACKUP") @map("role") // "VIP", "SERVICE", "FREE", "BACKUP"
-  status      String   @default("LIVE") @map("status") // "LIVE", "BANNED"
-  isActive    Boolean  @default(true) @map("is_active")
-  description String?  @map("description")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id               Int      @id @default(autoincrement())
+  name             String   @map("name")
+  channelId        String   @unique @map("channel_id")
+  role             String   @default("BACKUP") @map("role") // "VIP", "SERVICE", "FREE", "BACKUP", "STORAGE"
+  status           String   @default("LIVE") @map("status") // "LIVE", "BANNED"
+  isActive         Boolean  @default(true) @map("is_active")
+  discussionChatId String?  @map("discussion_chat_id")
+  description      String?  @map("description")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@index([role, status])
   @@map("channels")
