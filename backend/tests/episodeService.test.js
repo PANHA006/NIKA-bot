@@ -532,4 +532,103 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(ep.storageChannelId, '-100888000222');
     assert.equal(ep.storageMessageId, 1201);
   });
+
+  it('self-heals missing STORAGE discussionChatId/discussionMessageId from reply_to_message forward origin', async () => {
+    process.env.STORAGE_DISCUSSION_CHAT_ID = '-1005947069889';
+    prisma.channel = {
+      findFirst: async () => ({ channelId: '-1005850396273' }),
+    };
+
+    let savedSentPosts = [
+      {
+        chatId: '-1005850396273',
+        messageId: 300,
+        role: 'STORAGE',
+        // discussionChatId & discussionMessageId intentionally missing (race condition)
+      },
+      {
+        chatId: '-1005691131194',
+        messageId: 100,
+        role: 'VIP',
+        discussionChatId: '-100444555666',
+        discussionMessageId: 505,
+      },
+    ];
+
+    const createdEpisode = {
+      id: 31,
+      videoId: 6,
+      episodeNumber: 1,
+      title: 'EP 1',
+      storageChannelId: '-1005947069889',
+      storageMessageId: 777,
+      telegramFileId: 'FILE_777',
+      postedComments: [],
+    };
+
+    prisma.videoThumbnail = {
+      findMany: async () => [
+        {
+          id: 6,
+          videoTitle: 'Self Heal Video',
+          sentPosts: savedSentPosts,
+          episodes: [],
+        },
+      ],
+      update: async ({ data }) => {
+        savedSentPosts = data.sentPosts;
+        return { id: 6, sentPosts: savedSentPosts };
+      },
+      findUnique: async () => ({
+        id: 6,
+        videoTitle: 'Self Heal Video',
+        sentPosts: savedSentPosts,
+        episodes: [createdEpisode],
+      }),
+    };
+
+    prisma.storageMedia = {
+      upsert: async () => ({}),
+    };
+
+    prisma.videoEpisode = {
+      create: async ({ data }) => ({ ...createdEpisode, ...data }),
+      update: async (args) => args,
+    };
+
+    const copiedTo = [];
+    const res = await ingestEpisodeFromStorageComment(
+      {
+        chat: { id: -1005947069889 },
+        message_id: 777,
+        reply_to_message: {
+          message_id: 401,
+          forward_origin: {
+            type: 'channel',
+            chat: { id: -1005850396273 },
+            message_id: 300,
+          },
+        },
+        document: {
+          file_id: 'FILE_777',
+          file_unique_id: 'UNIQ_777',
+          file_name: 'Movie - Ep 1.mp4',
+        },
+      },
+      {
+        copyMessage: async (chatId, fromChatId, messageId, extra) => {
+          copiedTo.push({ chatId, fromChatId, messageId, extra });
+          return { message_id: 888 };
+        },
+      }
+    );
+
+    assert.equal(res.videoId, 6);
+    assert.equal(res.episode.episodeNumber, 1);
+    assert.equal(savedSentPosts[0].discussionChatId, '-1005947069889');
+    assert.equal(savedSentPosts[0].discussionMessageId, 401);
+    assert.equal(copiedTo.length, 1);
+    assert.equal(copiedTo[0].chatId, '-100444555666');
+    assert.equal(copiedTo[0].extra.reply_to_message_id, 505);
+  });
 });

@@ -71,15 +71,16 @@ bot.use(async (ctx, next) => {
 // ចាប់យក Auto-forwarded post ពី VIP/Storage Channel ទៅ Discussion Group ដើម្បីភ្ជាប់ Thread
 // និងចាប់យក EP Video ដែល Admin ផ្ញើចូល Comment របស់ Storage Channel
 bot.use(async (ctx, next) => {
-  if (
-    ctx.message?.is_automatic_forward &&
-    ctx.message?.forward_from_chat?.id &&
-    ctx.message?.forward_from_message_id
-  ) {
+  const fwdChatId =
+    ctx.message?.forward_from_chat?.id || ctx.message?.forward_origin?.chat?.id;
+  const fwdMsgId =
+    ctx.message?.forward_from_message_id || ctx.message?.forward_origin?.message_id;
+
+  if (ctx.message?.is_automatic_forward && fwdChatId && fwdMsgId) {
     await linkDiscussionPostToVideo(
       {
-        mainChannelId: ctx.message.forward_from_chat.id,
-        channelMessageId: ctx.message.forward_from_message_id,
+        mainChannelId: fwdChatId,
+        channelMessageId: fwdMsgId,
         discussionChatId: ctx.chat?.id,
         discussionMessageId: ctx.message.message_id,
       },

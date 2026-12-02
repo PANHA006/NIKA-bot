@@ -551,7 +551,14 @@ export const ingestEpisodeFromStorageComment = async (message, telegram = bot.te
     },
   });
 
-  const matchedVideo = recentVideos.find((v) => {
+  const replyFwdChatId =
+    message.reply_to_message?.forward_from_chat?.id ||
+    message.reply_to_message?.forward_origin?.chat?.id;
+  const replyFwdMsgId =
+    message.reply_to_message?.forward_from_message_id ||
+    message.reply_to_message?.forward_origin?.message_id;
+
+  let matchedVideo = recentVideos.find((v) => {
     const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
     return posts.some(
       (p) =>
@@ -560,6 +567,41 @@ export const ingestEpisodeFromStorageComment = async (message, telegram = bot.te
         Number(p.discussionMessageId) === threadMsgId
     );
   });
+
+  // Self-healing: បើ is_automatic_forward ត្រូវបានរំលង ប្រើ forward_from លើ reply_to_message ដើម្បីភ្ជាប់ស្វ័យប្រវត្តិ
+  if (!matchedVideo && replyFwdChatId && replyFwdMsgId) {
+    matchedVideo = recentVideos.find((v) => {
+      const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
+      return posts.some(
+        (p) =>
+          isStorageSentPost(p, storageChannelId) &&
+          String(p.chatId) === String(replyFwdChatId) &&
+          Number(p.messageId) === Number(replyFwdMsgId)
+      );
+    });
+
+    if (matchedVideo) {
+      const healedPosts = (Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : []).map(
+        (p) =>
+          isStorageSentPost(p, storageChannelId) &&
+          String(p.chatId) === String(replyFwdChatId) &&
+          Number(p.messageId) === Number(replyFwdMsgId)
+            ? {
+                ...p,
+                role: p.role || 'STORAGE',
+                discussionChatId: chatId,
+                discussionMessageId: threadMsgId,
+              }
+            : p
+      );
+      await prisma.videoThumbnail
+        .update({
+          where: { id: matchedVideo.id },
+          data: { sentPosts: healedPosts },
+        })
+        .catch(() => {});
+    }
+  }
 
   if (!matchedVideo) return null;
 
