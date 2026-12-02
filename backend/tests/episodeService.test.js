@@ -631,4 +631,86 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(copiedTo[0].chatId, '-100444555666');
     assert.equal(copiedTo[0].extra.reply_to_message_id, 505);
   });
+
+  it('serializes concurrent album EP uploads and parses EP number from file_name', async () => {
+    process.env.STORAGE_DISCUSSION_CHAT_ID = '-1005947069889';
+    prisma.channel = {
+      findFirst: async () => ({ channelId: '-1005850396273' }),
+    };
+
+    const storedEpisodes = [];
+    prisma.videoThumbnail = {
+      findMany: async () => [
+        {
+          id: 10,
+          videoTitle: 'Album Video',
+          sentPosts: [
+            {
+              chatId: '-1005850396273',
+              messageId: 300,
+              role: 'STORAGE',
+              discussionChatId: '-1005947069889',
+              discussionMessageId: 401,
+            },
+          ],
+          episodes: [...storedEpisodes],
+        },
+      ],
+      findUnique: async () => ({
+        id: 10,
+        videoTitle: 'Album Video',
+        sentPosts: [
+          {
+            chatId: '-1005850396273',
+            messageId: 300,
+            role: 'STORAGE',
+            discussionChatId: '-1005947069889',
+            discussionMessageId: 401,
+          },
+        ],
+        episodes: [...storedEpisodes],
+      }),
+    };
+
+    prisma.storageMedia = {
+      upsert: async () => ({}),
+    };
+
+    prisma.videoEpisode = {
+      create: async ({ data }) => {
+        if (storedEpisodes.some((e) => e.episodeNumber === data.episodeNumber)) {
+          throw new Error(`Duplicate episodeNumber ${data.episodeNumber}`);
+        }
+        const created = { id: storedEpisodes.length + 1, postedComments: [], ...data };
+        storedEpisodes.push(created);
+        return created;
+      },
+      update: async (args) => args,
+    };
+
+    const mockTelegram = { copyMessage: async () => ({ message_id: 999 }) };
+    const results = await Promise.all(
+      [1, 2, 3].map((n) =>
+        ingestEpisodeFromStorageComment(
+          {
+            chat: { id: -1005947069889 },
+            message_id: 800 + n,
+            reply_to_message: { message_id: 401 },
+            document: {
+              file_id: `FILE_${n}`,
+              file_unique_id: `UNIQ_${n}`,
+              file_name: `Movie - Ep ${n} - COMPRESS.mp4`,
+            },
+          },
+          mockTelegram
+        )
+      )
+    );
+
+    assert.equal(results.length, 3);
+    assert.deepEqual(
+      storedEpisodes.map((e) => e.episodeNumber),
+      [1, 2, 3]
+    );
+  });
 });

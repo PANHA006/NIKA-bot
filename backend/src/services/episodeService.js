@@ -518,6 +518,20 @@ export const linkDiscussionPostToVideo = async (
   return { videoId: matchedVideo.id, linkedRole, ...postResult };
 };
 
+const ingestQueueByThread = new Map();
+
+const runSequentiallyForThread = (threadKey, task) => {
+  const prev = ingestQueueByThread.get(threadKey) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  ingestQueueByThread.set(threadKey, next);
+  next.finally(() => {
+    if (ingestQueueByThread.get(threadKey) === next) {
+      ingestQueueByThread.delete(threadKey);
+    }
+  });
+  return next;
+};
+
 /**
  * ចាប់វីដេអូ EP ដែល Admin ផ្ញើចូល Comment ក្រោម Video នៅក្នុង Storage Discussion Group
  * រួចរក្សាទុកចូល Database (video_episodes) និងបាញ់ទៅ Comment VIP Channel ស្វ័យប្រវត្តិ
@@ -532,6 +546,18 @@ export const ingestEpisodeFromStorageComment = async (message, telegram = bot.te
   if (!Number.isInteger(threadMsgId) || threadMsgId <= 0) return null;
 
   const chatId = String(message.chat.id);
+  return runSequentiallyForThread(`${chatId}:${threadMsgId}`, () =>
+    processStorageCommentEpisode({ message, media, threadMsgId, chatId, telegram })
+  );
+};
+
+const processStorageCommentEpisode = async ({
+  message,
+  media,
+  threadMsgId,
+  chatId,
+  telegram,
+}) => {
   const storageChannelId = await resolveStorageChannelId();
   const configuredDiscussionId =
     process.env.STORAGE_DISCUSSION_CHAT_ID?.trim() ||
@@ -616,7 +642,9 @@ export const ingestEpisodeFromStorageComment = async (message, telegram = bot.te
   }
 
   const usedNumbers = new Set(existingEps.map((ep) => Number(ep.episodeNumber)));
-  const parsedFromCaption = parseEpisodeNumberFromCaption(message.caption);
+  const parsedFromCaption =
+    parseEpisodeNumberFromCaption(message.caption) ||
+    parseEpisodeNumberFromCaption(media.file_name);
   const nextSeq =
     existingEps.length > 0
       ? Math.max(...existingEps.map((ep) => Number(ep.episodeNumber) || 0)) + 1
