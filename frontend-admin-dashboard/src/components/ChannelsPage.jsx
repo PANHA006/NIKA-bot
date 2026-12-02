@@ -10,6 +10,7 @@ export default function ChannelsPage({
   onAddChannel,
   onEditChannel,
   onCheckChannel,
+  onSyncChannelVideos,
   onDeleteChannel,
   onOpenRecovery,
 }) {
@@ -161,6 +162,17 @@ export default function ChannelsPage({
                       >
                         🔍
                       </button>
+                      {ch.role !== 'SERVICE' && onSyncChannelVideos && (
+                        <button
+                          type="button"
+                          className="mat-btn"
+                          title="បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅ Channel នេះជាជំហានៗ"
+                          onClick={() => onSyncChannelVideos(ch)}
+                          style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c' }}
+                        >
+                          🔄
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="mat-btn"

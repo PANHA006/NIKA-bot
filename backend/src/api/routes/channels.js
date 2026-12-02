@@ -7,8 +7,10 @@ import {
   isChatLookupFailing,
   markChatLookupFailure,
   recoverChannelByRole,
+  repostMissingVideosToChannel,
   setChannelDiscussionId,
 } from '../../services/channelService.js';
+import { jobQueue } from '../../services/jobQueue.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 
 const router = Router();
@@ -237,23 +239,79 @@ router.post('/:id/check', async (req, res) => {
   }
 });
 
+// POST /api/channels/:id/sync-videos - បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅ Channel នេះជាជំហានៗ
+router.post('/:id/sync-videos', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid channel ID' });
+    }
+    const ch = await prisma.channel.findUnique({ where: { id } });
+    if (!ch) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
+    }
+    if (ch.role === 'SERVICE') {
+      return res.status(400).json({ success: false, error: 'SERVICE Channel មិនបង្ហោះវីដេអូទេ' });
+    }
+
+    if (jobQueue.isReady()) {
+      const jobId = await jobQueue.enqueueChannelSync({ channelId: ch.channelId, role: ch.role });
+      if (jobId) {
+        return res.status(202).json({
+          success: true,
+          queued: true,
+          jobId,
+          message: `បានដាក់ការបង្ហោះវីដេអូទៅ ${ch.name} ជាជំហានៗក្នុង Background Queue ហើយ។`,
+        });
+      }
+    }
+
+    const result = await repostMissingVideosToChannel({ channelId: ch.channelId, role: ch.role });
+    return res.json({
+      success: true,
+      queued: false,
+      data: result,
+      message: `បានបង្ហោះវីដេអូ ${result.postedCount}/${result.totalMissing} ទៅ ${ch.name} ជោគជ័យ`,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // POST /api/channels/recover - Failover / Recover តាម Role (VIP, SERVICE, FREE)
 router.post('/recover', async (req, res) => {
   try {
-    const { targetRole = 'VIP', new_channel_id, newChannelId } = req.body || {};
+    const { targetRole = 'VIP', new_channel_id, newChannelId, repostVideos = true } = req.body || {};
     const targetId = newChannelId || new_channel_id;
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'newChannelId is required' });
     }
 
     const result = await recoverChannelByRole({ targetRole, newChannelId: targetId });
+
+    let videoSyncQueued = false;
+    if (repostVideos !== false && result.role !== 'SERVICE') {
+      if (jobQueue.isReady()) {
+        const jobId = await jobQueue.enqueueChannelSync({
+          channelId: result.newChannelId,
+          role: result.role,
+        });
+        videoSyncQueued = Boolean(jobId);
+      } else {
+        repostMissingVideosToChannel({
+          channelId: result.newChannelId,
+          role: result.role,
+        }).catch((err) => console.warn('⚠️ Background video repost failed:', err.message));
+      }
+    }
+
     return res.json({
       success: true,
       message:
         result.role === 'VIP'
           ? `បានស្ដារ VIP Channel ថ្មី និងផ្ញើ Invite ទៅ ${result.sentCount} នាក់ជោគជ័យ`
           : `បានប្ដូរ ${result.role} Channel ទៅកាន់ ${result.newChannelId} ជោគជ័យ`,
-      data: result,
+      data: { ...result, videoSyncQueued },
     });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });

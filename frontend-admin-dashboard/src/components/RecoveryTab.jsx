@@ -10,6 +10,7 @@ export default function RecoveryTab({
 }) {
   const [targetRole, setTargetRole] = useState('VIP');
   const [newChannelId, setNewChannelId] = useState('');
+  const [repostVideos, setRepostVideos] = useState(true);
   const [migrating, setMigrating] = useState(false);
   const [migrationNotice, setMigrationNotice] = useState(null);
 
@@ -45,7 +46,7 @@ export default function RecoveryTab({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetRole, newChannelId: newChannelId.trim() }),
+          body: JSON.stringify({ targetRole, newChannelId: newChannelId.trim(), repostVideos }),
         },
         { onUnauthorized }
       );
@@ -181,6 +182,28 @@ export default function RecoveryTab({
               * ចំណាំ៖ សូមប្រាកដថាបាន Add Bot ចូលទៅក្នុង Channel ថ្មីនេះជា Administrator ដោយបើកសិទ្ធិ &quot;Invite Users via Link&quot; រួចរាល់។
             </small>
           </div>
+
+          {targetRole !== 'SERVICE' && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '18px',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={repostVideos}
+                onChange={(e) => setRepostVideos(e.target.checked)}
+              />
+              <span>🔄 បង្ហោះវីដេអូចាស់ៗទាំងអស់ទៅ Channel ថ្មីជាជំហានៗ (Step-by-step)</span>
+            </label>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <button

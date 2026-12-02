@@ -108,6 +108,23 @@ export default function App() {
     }
   };
 
+  const handleSyncChannelVideos = async (ch) => {
+    if (!window.confirm(`តើអ្នកចង់បង្ហោះវីដេអូចាស់ៗដែលខ្វះទាំងអស់ទៅ "${ch.name}" (${ch.role}) ជាជំហានៗមែនទេ?`)) return;
+    try {
+      const res = await apiFetch(`/api/channels/${ch.id}/sync-videos`, { method: 'POST' }, { onUnauthorized: handleUnauthorized });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setErrorBanner(null);
+        window.alert(data.message || 'បានចាប់ផ្ដើមបង្ហោះវីដេអូទៅ Channel ជោគជ័យ');
+        fetchData({ manual: true });
+      } else {
+        setErrorBanner(data?.error || 'បរាជ័យក្នុងការ Sync វីដេអូទៅ Channel');
+      }
+    } catch {
+      setErrorBanner('បរាជ័យក្នុងការ Sync វីដេអូទៅ Channel');
+    }
+  };
+
   const handleDeleteChannel = async (ch) => {
     if (!window.confirm(`តើអ្នកពិតជាចង់លុប Channel "${ch.name}" (${ch.channelId}) មែនទេ?`)) return;
     try {
@@ -541,6 +558,7 @@ export default function App() {
               onAddChannel={() => setChannelModal({ open: true, mode: 'add', channel: null })}
               onEditChannel={(ch) => setChannelModal({ open: true, mode: 'edit', channel: ch })}
               onCheckChannel={handleCheckChannel}
+              onSyncChannelVideos={handleSyncChannelVideos}
               onDeleteChannel={handleDeleteChannel}
               onOpenRecovery={() => setRecoveryModalOpen(true)}
             />

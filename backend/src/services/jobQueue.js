@@ -9,6 +9,7 @@ import { PgBoss } from 'pg-boss';
 
 export const BROADCAST_QUEUE = 'broadcast.send';
 export const VIDEO_POST_QUEUE = 'video.post';
+export const CHANNEL_SYNC_QUEUE = 'channel.sync_videos';
 
 const state = {
   boss: null,
@@ -56,6 +57,7 @@ export const startJobQueue = async ({
       await boss.start();
       await boss.createQueue(BROADCAST_QUEUE);
       await boss.createQueue(VIDEO_POST_QUEUE);
+      await boss.createQueue(CHANNEL_SYNC_QUEUE);
 
       state.boss = boss;
       state.ready = true;
@@ -80,7 +82,7 @@ export const startJobQueue = async ({
  * @param {(payload: object) => Promise<void>} handlers.onBroadcast
  * @param {(payload: object) => Promise<void>} handlers.onVideoPost
  */
-export const registerJobWorkers = async ({ onBroadcast, onVideoPost } = {}) => {
+export const registerJobWorkers = async ({ onBroadcast, onVideoPost, onChannelSync } = {}) => {
   if (!state.ready || !state.boss) return false;
 
   try {
@@ -97,6 +99,15 @@ export const registerJobWorkers = async ({ onBroadcast, onVideoPost } = {}) => {
       const id = await state.boss.work(VIDEO_POST_QUEUE, { batchSize: 1 }, async (jobs) => {
         for (const job of jobs) {
           await onVideoPost(job.data);
+        }
+      });
+      state.workerIds.push(id);
+    }
+
+    if (typeof onChannelSync === 'function') {
+      const id = await state.boss.work(CHANNEL_SYNC_QUEUE, { batchSize: 1 }, async (jobs) => {
+        for (const job of jobs) {
+          await onChannelSync(job.data);
         }
       });
       state.workerIds.push(id);
@@ -124,6 +135,11 @@ export const jobQueue = {
   enqueueVideoPost: async (payload) => {
     if (!state.ready || !state.boss) return null;
     return state.boss.send(VIDEO_POST_QUEUE, payload, defaultJobOptions());
+  },
+
+  enqueueChannelSync: async (payload) => {
+    if (!state.ready || !state.boss) return null;
+    return state.boss.send(CHANNEL_SYNC_QUEUE, payload, defaultJobOptions());
   },
 };
 

@@ -2,8 +2,11 @@ import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { createVideoThumbnail } from '../../services/videoThumbnailService.js';
 import {
+  computeVideoChannelCoverage,
   deleteTelegramVideoPosts,
+  getActiveVideoTargetChannels,
   postVideoToTargets,
+  repostVideoToMissingChannels,
   updateTelegramVideoPosts,
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
@@ -37,7 +40,7 @@ router.get('/', async (req, res) => {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const [thumbnails, total, totalVideos, videosToday] = await Promise.all([
+    const [thumbnails, total, totalVideos, videosToday, activeChannels] = await Promise.all([
       prisma.videoThumbnail.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -52,12 +55,18 @@ router.get('/', async (req, res) => {
       prisma.videoThumbnail.count({ where }),
       prisma.videoThumbnail.count(),
       prisma.videoThumbnail.count({ where: { createdAt: { gte: startOfToday } } }),
+      getActiveVideoTargetChannels(),
     ]);
+
+    const enriched = thumbnails.map((t) => ({
+      ...t,
+      channelCoverage: computeVideoChannelCoverage(t.sentPosts, activeChannels),
+    }));
 
     res.json({
       success: true,
-      count: thumbnails.length,
-      data: thumbnails,
+      count: enriched.length,
+      data: enriched,
       pagination: buildPaginationMeta(page, limit, total),
       summary: {
         totalVideos,
@@ -258,6 +267,21 @@ router.put('/:id', async (req, res) => {
     });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// POST /api/thumbnails/:id/repost-missing - បង្ហោះ Video ១ ទៅ Channel ដែលខ្វះ
+router.post('/:id/repost-missing', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid thumbnail ID' });
+    }
+    const result = await repostVideoToMissingChannels(id);
+    return res.json({ success: true, result });
+  } catch (error) {
+    const status = Number(error.statusCode) || 500;
+    return res.status(status).json({ success: false, error: error.message });
   }
 });
 

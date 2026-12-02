@@ -8,17 +8,18 @@ import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentS
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
 import { broadcastAdMessage } from './services/broadcastService.js';
-import { postVideoToTargets } from './services/channelService.js';
+import {
+  postVideoToTargets,
+  repostMissingVideosToChannel,
+  seedDefaultChannelsIfEmpty,
+  loadActiveChannelsFromDb,
+  checkAllChannelsHealth,
+} from './services/channelService.js';
 import {
   ingestEpisodeFromStorageComment,
   linkDiscussionPostToVideo,
   saveStorageMediaFromChannelPost,
 } from './services/episodeService.js';
-import {
-  seedDefaultChannelsIfEmpty,
-  loadActiveChannelsFromDb,
-  checkAllChannelsHealth,
-} from './services/channelService.js';
 
 // Import Handlers
 import {
@@ -190,6 +191,9 @@ const launchBot = async () => {
             })
             .catch((err) => console.warn('⚠️ មិនអាចរក្សាទុក sentPosts:', err.message));
         }
+      },
+      onChannelSync: async (payload) => {
+        await repostMissingVideosToChannel(payload);
       },
     });
 

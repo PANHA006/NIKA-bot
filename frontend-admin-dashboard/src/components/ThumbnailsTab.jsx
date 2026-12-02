@@ -72,6 +72,29 @@ export default function ThumbnailsTab({
     }
   };
 
+  const handleRepostMissing = async (video) => {
+    try {
+      const res = await apiFetch(
+        `/api/thumbnails/${video.id}/repost-missing`,
+        { method: 'POST' },
+        { onUnauthorized }
+      );
+      const data = await parseSafeJson(res);
+      if (res.ok && data?.success) {
+        const r = data.result || {};
+        setNotice({
+          type: 'success',
+          text: `បានបង្ហោះទៅ Channel ដែលខ្វះ៖ ជោគជ័យ ${r.postedCount || 0}, បរាជ័យ ${r.failedCount || 0}`,
+        });
+        onCreated();
+      } else {
+        setNotice({ type: 'error', text: data?.error || 'មិនអាចបង្ហោះទៅ Channel ដែលខ្វះបានទេ' });
+      }
+    } catch {
+      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    }
+  };
+
   const handlePostEpisodeComments = async (video) => {
     try {
       const res = await apiFetch(
@@ -259,6 +282,7 @@ export default function ThumbnailsTab({
               <th>Preview</th>
               <th>ចំណងជើងវីដេអូ</th>
               <th>Episodes</th>
+              <th>Channels</th>
               <th>Description</th>
               <th>ថ្ងៃបង្កើត</th>
               <th>សកម្មភាព</th>
@@ -267,7 +291,7 @@ export default function ThumbnailsTab({
           <tbody>
             {thumbnails.length === 0 ? (
               <tr>
-                <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '36px' }}>
+                <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '36px' }}>
                   {initialLoading ? 'កំពុងទាញយកទិន្នន័យ...' : 'មិនទាន់មាន Video Thumbnail ក្នុង Database ទេ'}
                 </td>
               </tr>
@@ -299,12 +323,47 @@ export default function ThumbnailsTab({
                       🎞️ {Array.isArray(t.episodes) ? t.episodes.length : 0} EP
                     </span>
                   </td>
+                  <td>
+                    {(() => {
+                      const cov = t.channelCoverage;
+                      if (!cov) return <span className="mat-chip mat-chip-muted">-</span>;
+                      const allGood = cov.missing?.length === 0;
+                      const missingRoles = (cov.missing || []).map((m) => m.role).join(', ');
+                      const postedRoles = (cov.posted || []).map((p) => p.role).join(', ');
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <span
+                            className={`mat-chip ${allGood ? 'mat-chip-success' : 'mat-chip-amber'}`}
+                            title={`បានបង្ហោះ: ${postedRoles || 'គ្មាន'}${missingRoles ? ` | ខ្វះ: ${missingRoles}` : ''}`}
+                          >
+                            📡 {cov.postedCount}/{cov.totalTarget}
+                          </span>
+                          {!allGood && (
+                            <span style={{ fontSize: '11px', color: '#b45309' }}>
+                              ខ្វះ: {missingRoles}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td style={{ maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)' }}>
                     {t.description || '-'}
                   </td>
                   <td>{new Date(t.createdAt).toLocaleDateString('km-KH')}</td>
                   <td>
                     <div style={{ display: 'flex', gap: '6px' }}>
+                      {t.channelCoverage?.missing?.length > 0 && (
+                        <button
+                          type="button"
+                          className="mat-btn"
+                          title={`បង្ហោះទៅ Channel ដែលខ្វះ (${t.channelCoverage.missing.map((m) => m.role).join(', ')})`}
+                          onClick={() => handleRepostMissing(t)}
+                          style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c' }}
+                        >
+                          🔄
+                        </button>
+                      )}
                       {Array.isArray(t.episodes) && t.episodes.length > 0 && (
                         <button
                           type="button"

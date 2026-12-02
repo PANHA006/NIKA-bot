@@ -1,6 +1,7 @@
 import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
+import { withTelegramRetry } from '../utils/telegramRetry.js';
 
 // ទាញយក Channel ID ពី Environment Variable (ឬ Database `channels` table)
 let activeChannelId = process.env.CHANNEL_ID?.trim() || null;
@@ -832,4 +833,225 @@ export const deleteTelegramVideoPosts = async (sentPosts = [], telegram = bot.te
   }
 
   return { deletedCount, failedCount };
+};
+
+export const VIDEO_TARGET_ROLES = ['VIP', 'FREE', 'BACKUP', 'STORAGE'];
+
+/**
+ * ទាញបញ្ជី Active LIVE Channels ដែលត្រូវបង្ហោះវីដេអូ (VIP, FREE, BACKUP, STORAGE)
+ */
+export const getActiveVideoTargetChannels = async () => {
+  let rows = [];
+  try {
+    rows = await prisma.channel.findMany({
+      where: { status: 'LIVE', isActive: true, role: { in: VIDEO_TARGET_ROLES } },
+      orderBy: { id: 'asc' },
+    });
+  } catch {
+    rows = [];
+  }
+
+  const list = [];
+  const seen = new Set();
+  for (const ch of rows) {
+    if (!seen.has(ch.channelId)) {
+      seen.add(ch.channelId);
+      list.push({ id: ch.id, name: ch.name, role: ch.role, channelId: ch.channelId });
+    }
+  }
+
+  if (!rows.some((r) => r.role === 'VIP') && activeChannelId && !seen.has(activeChannelId)) {
+    seen.add(activeChannelId);
+    list.push({ name: 'NIKA VIP', role: 'VIP', channelId: activeChannelId });
+  }
+  if (!rows.some((r) => r.role === 'FREE') && activeFreeChannelId && !seen.has(activeFreeChannelId)) {
+    seen.add(activeFreeChannelId);
+    list.push({ name: 'NIKA Free', role: 'FREE', channelId: activeFreeChannelId });
+  }
+  if (!rows.some((r) => r.role === 'STORAGE') && activeStorageChannelId && !seen.has(activeStorageChannelId)) {
+    seen.add(activeStorageChannelId);
+    list.push({ name: 'NIKA Storage', role: 'STORAGE', channelId: activeStorageChannelId });
+  }
+
+  return list;
+};
+
+/**
+ * គណនាស្ថានភាព Channel Coverage សម្រាប់ Video មួយ (បានបង្ហោះប៉ុន្មាន / ខ្វះ Channel ណាខ្លះ)
+ */
+export const computeVideoChannelCoverage = (sentPosts = [], activeChannels = []) => {
+  const posts = Array.isArray(sentPosts) ? sentPosts : [];
+  const postedChatIds = new Set(
+    posts.filter((p) => p?.chatId && p?.messageId).map((p) => String(p.chatId))
+  );
+
+  const posted = [];
+  const missing = [];
+
+  for (const ch of activeChannels) {
+    if (!ch?.channelId || ch.role === 'SERVICE') continue;
+    const item = { role: ch.role, name: ch.name, channelId: String(ch.channelId) };
+    if (postedChatIds.has(String(ch.channelId))) {
+      posted.push(item);
+    } else {
+      missing.push(item);
+    }
+  }
+
+  return {
+    posted,
+    missing,
+    postedCount: posted.length,
+    totalTarget: posted.length + missing.length,
+  };
+};
+
+/**
+ * បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅកាន់ Channel ថ្មី/ជាក់លាក់ ជាជំហានៗ (Step-by-Step, Resumable)
+ * រក្សាទុក sentPosts ភ្លាមៗបន្ទាប់ពីវីដេអូនីមួយៗ ដើម្បីកុំឱ្យបាត់បង់បើផ្អាក ឬហៅម្ដងទៀត
+ */
+export const repostMissingVideosToChannel = async (
+  { channelId, role, delayMs = 350 },
+  telegram = bot.telegram
+) => {
+  const cleanChannelId = String(channelId || '').trim();
+  const cleanRole = String(role || 'BACKUP').trim().toUpperCase();
+  if (!cleanChannelId || cleanRole === 'SERVICE') {
+    return { totalMissing: 0, postedCount: 0, failedCount: 0 };
+  }
+
+  const allVideos = await prisma.videoThumbnail.findMany({
+    orderBy: { createdAt: 'asc' },
+  });
+
+  const missingVideos = allVideos.filter((v) => {
+    const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
+    return !posts.some((p) => String(p?.chatId) === cleanChannelId && p?.messageId);
+  });
+
+  let postedCount = 0;
+  let failedCount = 0;
+
+  for (const video of missingVideos) {
+    try {
+      const res = await withTelegramRetry(() =>
+        postVideoToFreeChannel(
+          {
+            videoTitle: video.videoTitle,
+            videoThumbnail: video.videoThumbnail,
+            description: video.description,
+            sendAs: video.sendAs || 'DOCUMENT',
+          },
+          telegram,
+          cleanChannelId
+        )
+      );
+
+      if (res.success && res.messageId) {
+        const existingPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
+        const updatedPosts = [
+          ...existingPosts,
+          {
+            chatId: cleanChannelId,
+            messageId: res.messageId,
+            method: res.method,
+            targetType: 'channel',
+            role: cleanRole,
+          },
+        ];
+
+        await prisma.videoThumbnail.update({
+          where: { id: video.id },
+          data: { sentPosts: updatedPosts },
+        });
+        postedCount += 1;
+      } else {
+        failedCount += 1;
+      }
+    } catch (err) {
+      failedCount += 1;
+      console.warn(`⚠️ Repost video #${video.id} to ${cleanChannelId} failed:`, err.message);
+    }
+
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+
+  console.log(
+    `📡 Sync Videos ទៅ ${cleanRole} (${cleanChannelId}): ជោគជ័យ ${postedCount}/${missingVideos.length}, បរាជ័យ ${failedCount}`
+  );
+  return { totalMissing: missingVideos.length, postedCount, failedCount };
+};
+
+/**
+ * បង្ហោះ Video ១ ទៅកាន់ Active LIVE Channels ដែលមិនទាន់បានបង្ហោះ
+ */
+export const repostVideoToMissingChannels = async (
+  videoId,
+  telegram = bot.telegram,
+  { delayMs = 200 } = {}
+) => {
+  const video = await prisma.videoThumbnail.findUnique({ where: { id: Number(videoId) } });
+  if (!video) {
+    const err = new Error('រកមិនឃើញ Video នេះទេ');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const activeChannels = await getActiveVideoTargetChannels();
+  const coverage = computeVideoChannelCoverage(video.sentPosts, activeChannels);
+  if (coverage.missing.length === 0) {
+    return { postedCount: 0, failedCount: 0, missingRemaining: 0 };
+  }
+
+  let updatedPosts = Array.isArray(video.sentPosts) ? [...video.sentPosts] : [];
+  let postedCount = 0;
+  let failedCount = 0;
+
+  for (const ch of coverage.missing) {
+    try {
+      const res = await withTelegramRetry(() =>
+        postVideoToFreeChannel(
+          {
+            videoTitle: video.videoTitle,
+            videoThumbnail: video.videoThumbnail,
+            description: video.description,
+            sendAs: video.sendAs || 'DOCUMENT',
+          },
+          telegram,
+          ch.channelId
+        )
+      );
+
+      if (res.success && res.messageId) {
+        updatedPosts.push({
+          chatId: ch.channelId,
+          messageId: res.messageId,
+          method: res.method,
+          targetType: 'channel',
+          role: ch.role,
+        });
+        await prisma.videoThumbnail.update({
+          where: { id: video.id },
+          data: { sentPosts: updatedPosts },
+        });
+        postedCount += 1;
+      } else {
+        failedCount += 1;
+      }
+    } catch {
+      failedCount += 1;
+    }
+
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+
+  return {
+    postedCount,
+    failedCount,
+    missingRemaining: Math.max(0, coverage.missing.length - postedCount),
+  };
 };
