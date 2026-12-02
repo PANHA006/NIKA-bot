@@ -140,6 +140,8 @@ export default function RecoveryTab({
             >
               <option value="VIP">👑 VIP Channel (Mark ចាស់ជា Banned + Re-invite សមាជិក VIP ទាំងអស់)</option>
               <option value="FREE">🎬 Free Video Channel (Mark ចាស់ជា Banned + ប្ដូរ Link ថ្មី)</option>
+              <option value="STORAGE">🗄️ STORAGE Channel (ស្ដារ Video &amp; EP ពី BACKUP ទៅ STORAGE ថ្មី)</option>
+              <option value="BACKUP">🛟 BACKUP Channel (Mirror Video &amp; EP ពី STORAGE ទៅ BACKUP ថ្មី)</option>
               <option value="SERVICE">🧾 Service Receipt Channel (Mark ចាស់ជា Banned + ប្ដូរទីតាំងវិក្កយបត្រ)</option>
             </select>
           </div>

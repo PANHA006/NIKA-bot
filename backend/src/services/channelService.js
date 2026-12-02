@@ -11,6 +11,7 @@ export const STORAGE_CHANNEL_ID = process.env.STORAGE_CHANNEL_ID?.trim() || null
 let activeServiceChannelId = SERVICE_CHANNEL_ID;
 let activeFreeChannelId = FREE_CHANNEL_ID;
 let activeStorageChannelId = STORAGE_CHANNEL_ID;
+let activeBackupChannelId = process.env.BACKUP_CHANNEL_ID?.trim() || null;
 
 const publicInviteLinkCache = new Map();
 const channelDiscussionCache = new Map();
@@ -91,6 +92,7 @@ export const getActiveChannelId = () => activeChannelId;
 export const getActiveServiceChannelId = () => activeServiceChannelId;
 export const getActiveFreeChannelId = () => activeFreeChannelId;
 export const getActiveStorageChannelId = () => activeStorageChannelId;
+export const getActiveBackupChannelId = () => activeBackupChannelId;
 export const setActiveStorageChannelId = (id) => {
   activeStorageChannelId = id ? String(id).trim() : null;
 };
@@ -202,6 +204,7 @@ export const loadActiveChannelsFromDb = async () => {
       if (ch.role === 'SERVICE') activeServiceChannelId = ch.channelId;
       if (ch.role === 'FREE') activeFreeChannelId = ch.channelId;
       if (ch.role === 'STORAGE') activeStorageChannelId = ch.channelId;
+      if (ch.role === 'BACKUP') activeBackupChannelId = ch.channelId;
       if (ch.discussionChatId) {
         setChannelDiscussionId(ch.channelId, ch.discussionChatId);
       }
@@ -218,8 +221,8 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId })
   const role = String(targetRole || 'VIP').trim().toUpperCase();
   const cleanId = String(newChannelId || '').trim();
 
-  if (!['VIP', 'SERVICE', 'FREE'].includes(role)) {
-    throw new Error('Invalid targetRole (must be VIP, SERVICE, or FREE)');
+  if (!['VIP', 'SERVICE', 'FREE', 'STORAGE', 'BACKUP'].includes(role)) {
+    throw new Error('Invalid targetRole (must be VIP, SERVICE, FREE, STORAGE, or BACKUP)');
   }
   if (!cleanId) {
     throw new Error('newChannelId is required');
@@ -262,6 +265,10 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId })
   } else if (role === 'FREE') {
     activeFreeChannelId = cleanId;
     publicInviteLinkCache.clear();
+  } else if (role === 'STORAGE') {
+    activeStorageChannelId = cleanId;
+  } else if (role === 'BACKUP') {
+    activeBackupChannelId = cleanId;
   }
 
   return { role, newChannelId: cleanId, totalActive: 0, sentCount: 0, failedCount: 0 };

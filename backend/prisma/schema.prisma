@@ -120,8 +120,10 @@ model VideoEpisode {
   title            String?        @map("title")
   storageChannelId String         @map("storage_channel_id")
   storageMessageId Int            @map("storage_message_id")
+  backupChannelId  String?        @map("backup_channel_id")
+  backupMessageId  Int?           @map("backup_message_id")
   telegramFileId   String?        @map("telegram_file_id")
-  postedComments   Json?          @map("posted_comments") // [{ channelId, discussionChatId, discussionMessageId, commentMessageId }]
+  postedComments   Json?          @map("posted_comments") // [{ channelId, discussionChatId, discussionMessageId, commentMessageId, role }]
   createdAt        DateTime       @default(now()) @map("created_at")
   updatedAt        DateTime       @updatedAt @map("updated_at")
 

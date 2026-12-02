@@ -2,6 +2,7 @@ import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import {
+  getActiveBackupChannelId,
   getActiveChannelId,
   getActiveFreeChannelId,
   getActiveStorageChannelId,
@@ -30,6 +31,14 @@ const isFreeSentPost = (post, freeChannelId) =>
       (post.role === 'FREE' ||
         post.targetType === 'FREE' ||
         (freeChannelId && String(post.chatId) === String(freeChannelId)))
+  );
+
+const isBackupSentPost = (post, backupChannelId) =>
+  Boolean(
+    post &&
+      (post.role === 'BACKUP' ||
+        post.targetType === 'BACKUP' ||
+        (backupChannelId && String(post.chatId) === String(backupChannelId)))
   );
 
 const getFreeMaxCommentEpisodes = () => {
@@ -261,6 +270,8 @@ export const postPendingEpisodesToDiscussion = async (
   const sentPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
   const vipChannelId = getActiveChannelId();
   const freeChannelId = getActiveFreeChannelId();
+  const backupChannelId = getActiveBackupChannelId();
+  const storageChannelId = await resolveStorageChannelId();
   const maxFreeEpisodes = getFreeMaxCommentEpisodes();
 
   const vipThread = sentPosts.find(
@@ -269,6 +280,12 @@ export const postPendingEpisodesToDiscussion = async (
   const freeThread = sentPosts.find(
     (p) => isFreeSentPost(p, freeChannelId) && p?.discussionChatId && p?.discussionMessageId
   );
+  const backupThread = sentPosts.find(
+    (p) => isBackupSentPost(p, backupChannelId) && p?.discussionChatId && p?.discussionMessageId
+  );
+  const storageThread = sentPosts.find(
+    (p) => isStorageSentPost(p, storageChannelId) && p?.discussionChatId && p?.discussionMessageId
+  );
 
   const targetThreads = [];
   if (vipThread) {
@@ -276,6 +293,12 @@ export const postPendingEpisodesToDiscussion = async (
   }
   if (freeThread && maxFreeEpisodes > 0) {
     targetThreads.push({ role: 'FREE', thread: freeThread, maxEpisodes: maxFreeEpisodes });
+  }
+  if (backupThread) {
+    targetThreads.push({ role: 'BACKUP', thread: backupThread, maxEpisodes: Infinity });
+  }
+  if (storageThread) {
+    targetThreads.push({ role: 'STORAGE', thread: storageThread, maxEpisodes: Infinity });
   }
 
   if (targetThreads.length === 0) {
@@ -300,6 +323,23 @@ export const postPendingEpisodesToDiscussion = async (
         continue;
       }
 
+      if (
+        target.role === 'STORAGE' &&
+        String(ep.storageChannelId) === String(target.thread.discussionChatId)
+      ) {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (
+        target.role === 'BACKUP' &&
+        ep.backupChannelId &&
+        String(ep.backupChannelId) === String(target.thread.discussionChatId)
+      ) {
+        skippedCount += 1;
+        continue;
+      }
+
       const alreadyPosted = existingComments.some(
         (c) =>
           String(c.discussionChatId) === String(target.thread.discussionChatId) &&
@@ -311,6 +351,23 @@ export const postPendingEpisodesToDiscussion = async (
         continue;
       }
 
+      // ជ្រើសប្រភព EP៖ STORAGE ទាញពី BACKUP; ផ្សេងទៀតទាញពី STORAGE (fallback ទៅ BACKUP បើ STORAGE ខូច)
+      const primarySource =
+        target.role === 'STORAGE'
+          ? ep.backupChannelId && ep.backupMessageId
+            ? { channelId: ep.backupChannelId, messageId: ep.backupMessageId }
+            : null
+          : ep.storageChannelId && ep.storageMessageId
+          ? { channelId: ep.storageChannelId, messageId: ep.storageMessageId }
+          : ep.backupChannelId && ep.backupMessageId
+          ? { channelId: ep.backupChannelId, messageId: ep.backupMessageId }
+          : null;
+
+      if (!primarySource) {
+        skippedCount += 1;
+        continue;
+      }
+
       const baseCaption = `🎬 <b>${escapeHtml(video.videoTitle)}</b> — ${escapeHtml(ep.title || `ភាគ ${ep.episodeNumber}`)}`;
       const caption =
         target.role === 'FREE'
@@ -318,18 +375,43 @@ export const postPendingEpisodesToDiscussion = async (
           : baseCaption;
 
       try {
-        const copied = await withTelegramRetry(() =>
-          telegram.copyMessage(
-            target.thread.discussionChatId,
-            ep.storageChannelId,
-            ep.storageMessageId,
-            {
-              reply_to_message_id: Number(target.thread.discussionMessageId),
-              caption,
-              parse_mode: 'HTML',
-            }
-          )
-        );
+        let copied;
+        try {
+          copied = await withTelegramRetry(() =>
+            telegram.copyMessage(
+              target.thread.discussionChatId,
+              primarySource.channelId,
+              primarySource.messageId,
+              {
+                reply_to_message_id: Number(target.thread.discussionMessageId),
+                caption,
+                parse_mode: 'HTML',
+              }
+            )
+          );
+        } catch (primaryErr) {
+          const hasBackupFallback =
+            target.role !== 'STORAGE' &&
+            target.role !== 'BACKUP' &&
+            ep.backupChannelId &&
+            ep.backupMessageId &&
+            String(primarySource.channelId) !== String(ep.backupChannelId);
+
+          if (!hasBackupFallback) throw primaryErr;
+
+          copied = await withTelegramRetry(() =>
+            telegram.copyMessage(
+              target.thread.discussionChatId,
+              ep.backupChannelId,
+              ep.backupMessageId,
+              {
+                reply_to_message_id: Number(target.thread.discussionMessageId),
+                caption,
+                parse_mode: 'HTML',
+              }
+            )
+          );
+        }
 
         existingComments = [
           ...existingComments,
@@ -342,9 +424,18 @@ export const postPendingEpisodesToDiscussion = async (
           },
         ];
 
+        const updateData = { postedComments: existingComments };
+        if (target.role === 'BACKUP' && copied?.message_id) {
+          updateData.backupChannelId = String(target.thread.discussionChatId);
+          updateData.backupMessageId = Number(copied.message_id);
+        } else if (target.role === 'STORAGE' && copied?.message_id) {
+          updateData.storageChannelId = String(target.thread.discussionChatId);
+          updateData.storageMessageId = Number(copied.message_id);
+        }
+
         await prisma.videoEpisode.update({
           where: { id: ep.id },
-          data: { postedComments: existingComments },
+          data: updateData,
         });
 
         postedCount += 1;
@@ -363,7 +454,7 @@ export const postPendingEpisodesToDiscussion = async (
 };
 
 /**
- * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group (VIP, FREE ឬ STORAGE) ទៅ VideoThumbnail
+ * ភ្ជាប់ Auto-forwarded message ក្នុង Discussion Group (VIP, FREE, BACKUP ឬ STORAGE) ទៅ VideoThumbnail
  */
 export const linkDiscussionPostToVideo = async (
   { mainChannelId, channelMessageId, discussionChatId, discussionMessageId },
@@ -380,11 +471,13 @@ export const linkDiscussionPostToVideo = async (
 
   const vipChannelId = getActiveChannelId();
   const freeChannelId = getActiveFreeChannelId();
+  const backupChannelId = getActiveBackupChannelId();
   const storageChannelId = await resolveStorageChannelId();
 
   const matchesTargetPost = (p) =>
     (isVipSentPost(p, vipChannelId) ||
       isFreeSentPost(p, freeChannelId) ||
+      isBackupSentPost(p, backupChannelId) ||
       isStorageSentPost(p, storageChannelId)) &&
     String(p.chatId) === String(mainChannelId) &&
     Number(p.messageId) === Number(channelMessageId);
@@ -402,6 +495,8 @@ export const linkDiscussionPostToVideo = async (
       if (!matchesTargetPost(p)) return p;
       linkedRole = isStorageSentPost(p, storageChannelId)
         ? 'STORAGE'
+        : isBackupSentPost(p, backupChannelId)
+        ? 'BACKUP'
         : isFreeSentPost(p, freeChannelId)
         ? 'FREE'
         : 'VIP';

@@ -434,4 +434,102 @@ describe('Video Episodes & Storage Channel', () => {
     assert.match(freePosts[0].extra.caption, /\/buy_channel/);
     assert.doesNotMatch(vipPosts[0].extra.caption, /\/buy_channel/);
   });
+
+  it('mirrors STORAGE episodes to BACKUP and restores new STORAGE from BACKUP', async () => {
+    const ep = {
+      id: 301,
+      videoId: 77,
+      episodeNumber: 1,
+      title: 'ភាគ ១',
+      storageChannelId: '-1005947069889',
+      storageMessageId: 401,
+      backupChannelId: null,
+      backupMessageId: null,
+      postedComments: [],
+    };
+
+    // 1. Mirror STORAGE -> BACKUP
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 77,
+        videoTitle: 'Mirror Test',
+        sentPosts: [
+          {
+            chatId: '-1005697585622',
+            messageId: 88,
+            role: 'BACKUP',
+            discussionChatId: '-1005670237667',
+            discussionMessageId: 777,
+          },
+        ],
+        episodes: [ep],
+      }),
+    };
+
+    const epUpdates = [];
+    prisma.videoEpisode = {
+      update: async ({ data }) => {
+        epUpdates.push(data);
+        Object.assign(ep, data);
+        return ep;
+      },
+    };
+
+    const mirrorRes = await postPendingEpisodesToDiscussion(
+      77,
+      {
+        copyMessage: async (chatId, fromChatId, messageId, extra) => {
+          assert.equal(chatId, '-1005670237667');
+          assert.equal(fromChatId, '-1005947069889');
+          assert.equal(messageId, 401);
+          assert.equal(extra.reply_to_message_id, 777);
+          return { message_id: 901 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(mirrorRes.postedCount, 1);
+    assert.equal(ep.backupChannelId, '-1005670237667');
+    assert.equal(ep.backupMessageId, 901);
+
+    // 2. Restore BACKUP -> New STORAGE (after old STORAGE was banned)
+    prisma.channel = {
+      findFirst: async () => ({ channelId: '-100888000111' }),
+    };
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 77,
+        videoTitle: 'Mirror Test',
+        sentPosts: [
+          {
+            chatId: '-100888000111',
+            messageId: 12,
+            role: 'STORAGE',
+            discussionChatId: '-100888000222',
+            discussionMessageId: 333,
+          },
+        ],
+        episodes: [ep],
+      }),
+    };
+
+    const restoreRes = await postPendingEpisodesToDiscussion(
+      77,
+      {
+        copyMessage: async (chatId, fromChatId, messageId, extra) => {
+          assert.equal(chatId, '-100888000222');
+          assert.equal(fromChatId, '-1005670237667'); // fetched from BACKUP!
+          assert.equal(messageId, 901);
+          assert.equal(extra.reply_to_message_id, 333);
+          return { message_id: 1201 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(restoreRes.postedCount, 1);
+    assert.equal(ep.storageChannelId, '-100888000222');
+    assert.equal(ep.storageMessageId, 1201);
+  });
 });
