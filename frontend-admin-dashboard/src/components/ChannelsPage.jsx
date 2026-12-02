@@ -138,9 +138,16 @@ export default function ChannelsPage({
                   </td>
                   <td>
                     {ch.commentsEnabled ? (
-                      <span className="mat-chip mat-chip-success" title={`Discussion Group: ${ch.linkedChatId}`}>
-                        💬 Enabled
-                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <span className="mat-chip mat-chip-success" title={`Discussion Group: ${ch.linkedChatId}`}>
+                          💬 Enabled
+                        </span>
+                        {ch.linkedChatId && (
+                          <span className="mat-chip-code" style={{ fontSize: '11px' }}>
+                            {ch.linkedChatId}
+                          </span>
+                        )}
+                      </div>
                     ) : (
                       <span className="mat-chip mat-chip-muted">⚪ Off</span>
                     )}
