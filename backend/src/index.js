@@ -20,6 +20,7 @@ import {
   linkDiscussionPostToVideo,
   saveStorageMediaFromChannelPost,
 } from './services/episodeService.js';
+import { handleGroupServiceMessage } from './utils/groupModeration.js';
 
 // Import Handlers
 import {
@@ -58,6 +59,14 @@ import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
 bot.use(loggerMiddleware);
+
+// លុបសារ Join/Leave (new_chat_members / left_chat_member) ដោយស្វ័យប្រវត្តិក្នុងគ្រប់ Group/Discussion
+bot.use(async (ctx, next) => {
+  if (await handleGroupServiceMessage(ctx)) {
+    return;
+  }
+  return next();
+});
 
 // ចាប់យក Auto-forwarded post ពី VIP/Storage Channel ទៅ Discussion Group ដើម្បីភ្ជាប់ Thread
 // និងចាប់យក EP Video ដែល Admin ផ្ញើចូល Comment របស់ Storage Channel

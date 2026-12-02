@@ -264,6 +264,23 @@ router.post('/:id/check', async (req, res) => {
     }
 
     const effectiveLinkedId = linkedChatId || channel.discussionChatId || null;
+    if (nextStatus === 'LIVE' && effectiveLinkedId && bot?.telegram?.getChatMember) {
+      try {
+        const botId = bot?.telegram?.botInfo?.id || (await bot.telegram.getMe())?.id;
+        if (botId) {
+          const member = await bot.telegram.getChatMember(effectiveLinkedId, botId);
+          const canDelete =
+            member?.status === 'creator' ||
+            (member?.status === 'administrator' && member?.can_delete_messages !== false);
+          if (!canDelete) {
+            checkMessage += ' (⚠️ Bot មិនទាន់មានសិទ្ធិ Delete Messages ក្នុង Discussion Group ទេ)';
+          }
+        }
+      } catch {
+        checkMessage += ' (⚠️ Bot មិនទាន់នៅក្នុង Discussion Group ទេ)';
+      }
+    }
+
     const updated = await prisma.channel.update({
       where: { id },
       data: {
