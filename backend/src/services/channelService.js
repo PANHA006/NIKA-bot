@@ -731,17 +731,17 @@ export const postVideoToTargets = async (
       }
     }
 
-    if (targets?.free && !channelRows.some((c) => c.role === 'FREE') && activeFreeChannelId && !seenIds.has(activeFreeChannelId)) {
-      seenIds.add(activeFreeChannelId);
-      targetList.push({ name: 'NIKA Free', role: 'FREE', channelId: activeFreeChannelId });
-    }
-    if (targets?.vip && !channelRows.some((c) => c.role === 'VIP') && activeChannelId && !seenIds.has(activeChannelId)) {
-      seenIds.add(activeChannelId);
-      targetList.push({ name: 'NIKA VIP', role: 'VIP', channelId: activeChannelId });
-    }
-    if (targets?.storage && !channelRows.some((c) => c.role === 'STORAGE') && activeStorageChannelId && !seenIds.has(activeStorageChannelId)) {
-      seenIds.add(activeStorageChannelId);
-      targetList.push({ name: 'NIKA Storage', role: 'STORAGE', channelId: activeStorageChannelId });
+    const fallbackTargets = [
+      { flag: targets?.free, role: 'FREE', name: 'NIKA Free', id: activeFreeChannelId },
+      { flag: targets?.vip, role: 'VIP', name: 'NIKA VIP', id: activeChannelId },
+      { flag: targets?.backup, role: 'BACKUP', name: 'NIKA Backup', id: activeBackupChannelId },
+      { flag: targets?.storage, role: 'STORAGE', name: 'NIKA Storage', id: activeStorageChannelId },
+    ];
+    for (const fb of fallbackTargets) {
+      if (fb.flag && !channelRows.some((c) => c.role === fb.role) && fb.id && !seenIds.has(fb.id)) {
+        seenIds.add(fb.id);
+        targetList.push({ name: fb.name, role: fb.role, channelId: fb.id });
+      }
     }
 
     for (const target of targetList) {
