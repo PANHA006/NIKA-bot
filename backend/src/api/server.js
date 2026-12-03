@@ -64,7 +64,8 @@ export const buildHealthPayload = async () => {
   }
 
   try {
-    const me = bot?.telegram?.botInfo;
+    // Telegraf ដាក់ botInfo លើ `bot.botInfo` (មិនមែន `bot.telegram.botInfo`) — ត្រូវពិនិត្យទាំងពីរ
+    const me = bot?.botInfo || bot?.telegram?.botInfo;
     checks.bot = me?.username ? `ok: @${me.username}` : 'not_ready';
   } catch {
     checks.bot = 'not_ready';

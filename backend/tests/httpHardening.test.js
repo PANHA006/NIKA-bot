@@ -2,6 +2,7 @@ import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiApp, resolveCorsOrigin, buildHealthPayload } from '../src/api/server.js';
 import { prisma } from '../src/database/prisma.js';
+import { bot } from '../src/config/bot.js';
 
 /**
  * F21 / F22 — Hardened HTTP layer
@@ -102,5 +103,18 @@ describe('F21/F22 — HTTP hardening', () => {
     const payload = await buildHealthPayload();
     assert.equal(payload.status, 'degraded');
     assert.match(payload.checks.database, /error: connection terminated/);
+  });
+
+  it('reports the bot as ready once Telegraf has botInfo', async () => {
+    const originalBotInfo = bot.botInfo;
+    bot.botInfo = { username: 'nika_test_bot' };
+    prisma.$queryRaw = async () => [{ '?column?': 1 }];
+
+    try {
+      const payload = await buildHealthPayload();
+      assert.equal(payload.checks.bot, 'ok: @nika_test_bot');
+    } finally {
+      bot.botInfo = originalBotInfo;
+    }
   });
 });

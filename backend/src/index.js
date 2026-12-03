@@ -255,8 +255,20 @@ const launchBot = async () => {
     await registerBotMenuCommands(bot);
 
     console.log('🚀 កំពុងដំណើរការ Telegram Bot...');
-    await bot.launch();
-    console.log('✅ Bot បានដំណើរការជោគជ័យ និងកំពុងរង់ចាំទទួលសារ (Listening)...');
+    // ⚠️ Telegraf 4៖ `launch()` ជា long-polling loop ដែលមិន resolve
+    // ដូច្នេះមិនត្រូវ `await` ទេ (បើ await នោះ log ជោគជ័យខាងក្រោមនឹងមិនដែលពុះឡើយ)។
+    // getMe មុន ដើម្បីធានាថា Token ត្រឹមត្រូវ និងបំពេញ botInfo សម្រាប់ /api/health។
+    bot.botInfo = await bot.telegram.getMe();
+    bot.launch().catch((error) => {
+      if (error.response?.error_code === 401) {
+        console.error('\x1b[31m%s\x1b[0m', '❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
+      } else {
+        console.error('❌ បរាជ័យក្នុងការ Launch Bot:', error.message);
+      }
+    });
+    console.log(
+      `✅ Bot @${bot.botInfo.username} បានដំណើរការជោគជ័យ និងកំពុងរង់ចាំទទួលសារ (Listening)...`
+    );
   } catch (error) {
     if (error.response?.error_code === 401) {
       console.error('\x1b[31m%s\x1b[0m', '❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
