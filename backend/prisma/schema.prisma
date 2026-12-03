@@ -7,6 +7,38 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ---- Enums (ការពារ typo លើវាលសំខាន់៖ លុយ និងការចូលដំណើរការ) ----
+enum PlanType {
+  MONTHLY
+  LIFETIME
+  TRIAL
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+enum ChannelRole {
+  VIP
+  SERVICE
+  FREE
+  BACKUP
+  STORAGE
+}
+
+enum ChannelStatus {
+  LIVE
+  BANNED
+}
+
 model User {
   id            Int            @id @default(autoincrement())
   telegramId    String         @unique @map("telegram_id")
@@ -45,8 +77,8 @@ model UserState {
 model Subscription {
   id         Int       @id @default(autoincrement())
   userId     Int       @map("user_id")
-  planType   String    @map("plan_type") // "MONTHLY" ឬ "LIFETIME"
-  status     String    @default("ACTIVE") @map("status") // "ACTIVE", "EXPIRED", "CANCELLED"
+  planType   PlanType  @map("plan_type") // "MONTHLY", "LIFETIME" ឬ "TRIAL"
+  status     SubscriptionStatus @default(ACTIVE) @map("status") // "ACTIVE", "EXPIRED", "CANCELLED"
   startDate  DateTime  @default(now()) @map("start_date")
   expireDate DateTime? @map("expire_date") // null ប្រសិនបើជា LIFETIME
   renewalRemindedAt DateTime? @map("renewal_reminded_at") // F19 — កាលបរិច្ឆេទផ្ញើការរំលឹកចុងក្រោយ
@@ -66,8 +98,8 @@ model Payment {
   userId         Int       @map("user_id")
   amount         Decimal   @db.Decimal(10, 2) @map("amount") // 1.00 ឬ 5.00 — ប្រើ Decimal ដើម្បីកុំឱ្យខុសលេខពេលបូកសរុប
   currency       String    @default("USD") @map("currency")
-  planType       String    @map("plan_type") // "MONTHLY" ឬ "LIFETIME"
-  status         String    @default("PENDING") @map("status") // "PENDING", "SUCCESS", "FAILED"
+  planType       PlanType  @map("plan_type") // "MONTHLY", "LIFETIME" ឬ "TRIAL"
+  status         PaymentStatus @default(PENDING) @map("status") // "PENDING", "SUCCESS", "FAILED"
   transactionRef String?   @map("transaction_ref")
   qrString       String?   @map("qr_string")
   qrImage        String?   @map("qr_image")
@@ -156,8 +188,8 @@ model Channel {
   id               Int      @id @default(autoincrement())
   name             String   @map("name")
   channelId        String   @unique @map("channel_id")
-  role             String   @default("BACKUP") @map("role") // "VIP", "SERVICE", "FREE", "BACKUP", "STORAGE"
-  status           String   @default("LIVE") @map("status") // "LIVE", "BANNED"
+  role             ChannelRole @default(BACKUP) @map("role") // "VIP", "SERVICE", "FREE", "BACKUP", "STORAGE"
+  status           ChannelStatus @default(LIVE) @map("status") // "LIVE", "BANNED"
   isActive         Boolean  @default(true) @map("is_active")
   discussionChatId String?  @map("discussion_chat_id")
   description      String?  @map("description")
