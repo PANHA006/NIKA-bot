@@ -94,6 +94,18 @@ export const buildHealthPayload = async () => {
 export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) => {
   const app = express();
 
+  // នៅក្រោយ Reverse Proxy (ALB/Nginx) ត្រូវអាន IP ពិតពី X-Forwarded-For។
+  // បើមិនកំណត់ គ្រប់ client មាន IP តែមួយ (របស់ proxy) → rate limit រាប់រួមគ្នា
+  // ហើយ user ពិតប្រាកដនឹងជួប 429 ទាំងអស់គ្នា។
+  const trustProxy = (process.env.TRUST_PROXY || '').trim();
+  if (trustProxy && trustProxy.toLowerCase() !== 'true' && trustProxy.toLowerCase() !== 'false') {
+    app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+  } else if (trustProxy.toLowerCase() === 'true') {
+    console.warn(
+      '⚠️ TRUST_PROXY=true មិនត្រូវបានទទួលយកទេ (អនុញ្ញាតឱ្យក្លែង IP)។ សូមកំណត់ជាចំនួន hop ដូចជា 1។'
+    );
+  }
+
   // Node test runner កំណត់ NODE_TEST_CONTEXT — បិទ Rate Limit ដើម្បីកុំឱ្យ test ប៉ះ 429
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT);
   const enableRateLimit = rateLimitOption ?? !isTestEnv;
