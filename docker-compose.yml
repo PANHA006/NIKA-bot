@@ -85,6 +85,12 @@ services:
       ADMIN_TOKEN_SECRET: ${ADMIN_TOKEN_SECRET}
       ADMIN_TOKEN_TTL_HOURS: ${ADMIN_TOKEN_TTL_HOURS:-24}
       SUPPORT_ADMIN_USERNAME: ${SUPPORT_ADMIN_USERNAME:-users_your_baby}
+    healthcheck:
+      test: ["CMD", "node", "scripts/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # ៣. Frontend Admin Dashboard
   frontend:
@@ -95,6 +101,12 @@ services:
       - backend
     ports:
       - "${FRONTEND_PORT:-3000}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 volumes:
   postgres_data:
