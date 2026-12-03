@@ -25,6 +25,12 @@ describe('Video Episodes & Storage Channel', () => {
   beforeEach(() => {
     process.env.STORAGE_CHANNEL_ID = '-100999888777';
     setActiveStorageChannelId('-100999888777');
+    // ការពារ DB ពិត៖ បើ prisma.channel ជា client ពិត នោះ findMany/findFirst នឹងអាន
+    // channel ពិត (ឧ. BANNED) ហើយធ្វើឱ្យ test ធ្លាក់តាមស្ថានភាព DB របស់ម៉ាស៊ីន។
+    prisma.channel = {
+      findFirst: async () => null,
+      findMany: async () => [],
+    };
   });
 
   afterEach(() => {
