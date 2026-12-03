@@ -61,7 +61,6 @@ describe('Admin paginated & searchable routes', () => {
     payment: prisma.payment,
     videoThumbnail: prisma.videoThumbnail,
     subscription: prisma.subscription,
-    broadcastLog: prisma.broadcastLog,
     channel: prisma.channel,
   };
 
@@ -86,7 +85,6 @@ describe('Admin paginated & searchable routes', () => {
     prisma.payment = originalPrismaModels.payment;
     prisma.videoThumbnail = originalPrismaModels.videoThumbnail;
     prisma.subscription = originalPrismaModels.subscription;
-    prisma.broadcastLog = originalPrismaModels.broadcastLog;
     prisma.channel = originalPrismaModels.channel;
     if (originalSecret === undefined) {
       delete process.env.ADMIN_TOKEN_SECRET;
@@ -236,93 +234,6 @@ describe('Admin paginated & searchable routes', () => {
     assert.equal(body.data.vipSubscribers, 3);
     assert.equal(body.data.totalRevenue, 17.5);
     assert.equal(body.data.totalPayments, 5);
-  });
-
-  it('GET /api/broadcast/logs supports pagination, search, targetGroup filter, and returns summary', async () => {
-    let capturedArgs = null;
-    prisma.broadcastLog = {
-      findMany: async (args) => {
-        capturedArgs = args;
-        return [{ id: 1, title: 'Promo', targetGroup: 'VIP', sentCount: 5, failedCount: 0 }];
-      },
-      count: async () => 14,
-      aggregate: async () => ({ _sum: { sentCount: 50, failedCount: 2 } }),
-    };
-
-    const res = await fetch(`${baseUrl}/api/broadcast/logs?page=2&limit=5&search=Promo&targetGroup=VIP`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.success, true);
-    assert.deepEqual(body.pagination, { page: 2, limit: 5, total: 14, totalPages: 3 });
-    assert.equal(capturedArgs.skip, 5);
-    assert.equal(capturedArgs.take, 5);
-    assert.equal(capturedArgs.where.targetGroup, 'VIP');
-    assert.equal(capturedArgs.where.OR.length, 2);
-    assert.deepEqual(body.summary, {
-      totalCampaigns: 14,
-      totalSent: 50,
-      totalFailed: 2,
-      campaignsToday: 14,
-    });
-  });
-
-  it('POST /api/broadcast/send creates and sends an ad campaign to non-banned users', async () => {
-    let userWhere = null;
-    let savedLog = null;
-    const sentMessages = [];
-
-    prisma.user = {
-      findMany: async (args) => {
-        userWhere = args.where;
-        return [
-          { id: 1, telegramId: '111111', name: 'User A' },
-          { id: 2, telegramId: '222222', name: 'User B' },
-        ];
-      },
-    };
-    prisma.broadcastLog = {
-      create: async ({ data }) => {
-        savedLog = data;
-        return { id: 101, ...data };
-      },
-    };
-    bot.telegram.sendMessage = async (chatId, text, extra) => {
-      if (chatId === '222222') {
-        throw new Error('Forbidden: bot was blocked by the user');
-      }
-      sentMessages.push({ chatId, text, extra });
-    };
-
-    const res = await fetch(`${baseUrl}/api/broadcast/send`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        title: 'Flash Sale 50%',
-        message: 'Join **VIP** today!',
-        targetGroup: 'ALL',
-        buttonText: 'Join Now',
-        buttonUrl: 'https://t.me/example',
-      }),
-    });
-
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.success, true);
-    assert.equal(body.data.sentCount, 1);
-    assert.equal(body.data.failedCount, 1);
-    assert.equal(body.data.total, 2);
-    assert.deepEqual(userWhere, { isBanned: false });
-    assert.equal(sentMessages.length, 1);
-    assert.equal(sentMessages[0].chatId, '111111');
-    assert.equal(sentMessages[0].extra.reply_markup.inline_keyboard[0][0].url, 'https://t.me/example');
-    assert.equal(savedLog.title, 'Flash Sale 50%');
-    assert.equal(savedLog.sentCount, 1);
-    assert.equal(savedLog.failedCount, 1);
   });
 
   it('POST /api/payment/webhook enforces PAYMENT_WEBHOOK_SECRET when configured', async () => {

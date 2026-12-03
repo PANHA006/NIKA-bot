@@ -9,7 +9,6 @@ import usersRouter from './routes/users.js';
 import thumbnailsRouter from './routes/thumbnails.js';
 import statsRouter from './routes/stats.js';
 import paymentRouter from './routes/payment.js';
-import broadcastRouter from './routes/broadcast.js';
 import channelsRouter from './routes/channels.js';
 import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
@@ -178,7 +177,6 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   app.use('/api/users', requireAdminAuth, usersRouter);
   app.use('/api/thumbnails', requireAdminAuth, thumbnailsRouter);
   app.use('/api/stats', requireAdminAuth, statsRouter);
-  app.use('/api/broadcast', requireAdminAuth, broadcastRouter);
   app.use('/api/channels', requireAdminAuth, channelsRouter);
 
   // Payment Routes (/webhook is public, admin endpoints are protected inside router)

@@ -41,7 +41,6 @@ describe('F26 — API integration', () => {
   const originalPrismaModels = {
     payment: prisma.payment,
     user: prisma.user,
-    broadcastLog: prisma.broadcastLog,
   };
 
   before(async () => {
@@ -51,11 +50,6 @@ describe('F26 — API integration', () => {
     prisma.user = {
       findMany: async () => [],
       count: async () => 0,
-    };
-    prisma.broadcastLog = {
-      findMany: async () => [],
-      count: async () => 0,
-      aggregate: async () => ({ _sum: { sentCount: 0, failedCount: 0 } }),
     };
 
     process.env.ADMIN_USERNAME = VALID_USERNAME;
@@ -86,7 +80,6 @@ describe('F26 — API integration', () => {
   after(async () => {
     prisma.payment = originalPrismaModels.payment;
     prisma.user = originalPrismaModels.user;
-    prisma.broadcastLog = originalPrismaModels.broadcastLog;
     for (const [key, value] of Object.entries(originalEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -202,34 +195,6 @@ describe('F26 — API integration', () => {
       const body = await json(res);
       assert.ok([404, 405].includes(res.status));
       assert.equal(body.success, false);
-    });
-  });
-
-  // ---------- Broadcast ----------
-
-  describe('broadcast', () => {
-    it('rejects a broadcast without a message', async () => {
-      const res = await authed('/api/broadcast/send', {
-        method: 'POST',
-        body: JSON.stringify({ title: 'Missing body' }),
-      });
-      assert.equal(res.status, 400);
-
-      const body = await json(res);
-      assert.equal(body.success, false);
-    });
-
-    it('exposes broadcast history with summary counts', async () => {
-      const res = await authed('/api/broadcast/logs');
-      assert.equal(res.status, 200);
-
-      const body = await json(res);
-      assert.equal(body.success, true);
-      assert.ok(Array.isArray(body.data));
-      assert.ok(body.summary);
-      for (const key of ['totalCampaigns', 'totalSent', 'totalFailed', 'campaignsToday']) {
-        assert.ok(key in body.summary, `summary.${key} missing`);
-      }
     });
   });
 

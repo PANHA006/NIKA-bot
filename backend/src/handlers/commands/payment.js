@@ -3,6 +3,7 @@ import { contactAdminHandler } from './support.js';
 import { prisma } from '../../database/prisma.js';
 import { findOrCreateUser } from '../../services/userService.js';
 import {
+  cancelPendingPaymentOrder,
   createPaymentInvoice,
   checkGatewayPaymentStatus,
   activateSubscription,
@@ -88,7 +89,10 @@ export const buildSubscriptionNotice = (subStatus, planType) => {
 export const getInvoiceKeyboard = (orderId) => {
   return Markup.inlineKeyboard([
     [Markup.button.callback('🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់ (Check Payment)', `verify_pay:${orderId}`)],
-    [Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans')],
+    [
+      Markup.button.callback('🔙 ជ្រើសរើសកញ្ចប់ផ្សេង', 'btn_view_plans'),
+      Markup.button.callback('❌ បោះបង់វិក្កយបត្រ', `cancel_pay:${orderId}`),
+    ],
   ]);
 };
 
@@ -168,6 +172,9 @@ export const createSelectPlanHandler = ({
       });
 
       if (!invoiceResult.success) {
+        if (invoiceResult.errorCode === 'QR_RATE_LIMITED') {
+          return ctx.reply(`⏳ ${invoiceResult.error}`);
+        }
         // ⚠️ Gateway ខូច — បង្ហាញសារណែនាំច្បាស់លាស់ ជំនួសការផ្ញើ QR ក្លែងក្លាយ
         if (invoiceResult.errorCode === 'PAYMENT_GATEWAY_UNAVAILABLE') {
           return ctx.reply(
@@ -324,6 +331,38 @@ export const createVerifyPaymentHandler = ({
 };
 
 export const verifyPaymentButtonHandler = createVerifyPaymentHandler();
+
+export const createCancelPaymentHandler = ({
+  getOrCreateUser = findOrCreateUser,
+  cancelOrder = cancelPendingPaymentOrder,
+} = {}) => {
+  return async (ctx) => {
+    const callbackData = ctx.callbackQuery?.data || '';
+    const orderId = callbackData.split(':')[1] || '';
+    const { user } = await getOrCreateUser(ctx.from).catch(() => ({ user: null }));
+    const res = await cancelOrder({ userId: user?.id, orderId }).catch(() => ({ cancelled: false }));
+
+    await ctx
+      .answerCbQuery(res.cancelled ? '❌ បានបោះបង់វិក្កយបត្ររួចរាល់' : 'ℹ️ វិក្កយបត្រនេះត្រូវបានបិទរួចហើយ')
+      .catch(() => {});
+
+    if (typeof ctx.deleteMessage === 'function') {
+      await ctx.deleteMessage().catch(() => {});
+    }
+
+    await ctx.reply(
+      `❌ <b>បានបោះបង់វិក្កយបត្រ <code>${orderId}</code> រួចរាល់។</b>\n\n👉 អ្នកអាចជ្រើសរើសកញ្ចប់ VIP ម្ដងទៀតបានខាងក្រោម៖`,
+      {
+        parse_mode: 'HTML',
+        ...Markup.inlineKeyboard([
+          [Markup.button.callback('💎 ជ្រើសរើសកញ្ចប់ VIP ម្ដងទៀត', 'btn_view_plans')],
+        ]),
+      }
+    );
+  };
+};
+
+export const cancelPaymentButtonHandler = createCancelPaymentHandler();
 
 export const paymentAdminHandler = async (ctx) => {
   await contactAdminHandler(ctx);

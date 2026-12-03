@@ -5,7 +5,6 @@ import DashboardPage from './components/DashboardPage.jsx';
 import UsersTable from './components/UsersTable.jsx';
 import UserForm from './components/UserForm.jsx';
 import PaymentsTable from './components/PaymentsTable.jsx';
-import BroadcastTab from './components/BroadcastTab.jsx';
 import ChannelsPage from './components/ChannelsPage.jsx';
 import ChannelModal from './components/ChannelModal.jsx';
 import RecoveryTab from './components/RecoveryTab.jsx';
@@ -58,25 +57,13 @@ export default function App() {
   const [paymentsStatus, setPaymentsStatus] = useState('ALL');
   const [paymentsPage, setPaymentsPage] = useState(1);
 
-  const [broadcastLogs, setBroadcastLogs] = useState([]);
-  const [adsSummary, setAdsSummary] = useState({
-    totalCampaigns: 0,
-    totalSent: 0,
-    totalFailed: 0,
-    campaignsToday: 0,
-  });
-  const [broadcastPagination, setBroadcastPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
-  const [adsSearchInput, setAdsSearchInput] = useState('');
-  const [adsSearch, setAdsSearch] = useState('');
-  const [adsTargetFilter, setAdsTargetFilter] = useState('ALL_GROUPS');
-  const [broadcastPage, setBroadcastPage] = useState(1);
-  const [sendAdsModalOpen, setSendAdsModalOpen] = useState(false);
-
   const [channels, setChannels] = useState([]);
   const [channelsSummary, setChannelsSummary] = useState({ totalChannels: 0, liveChannels: 0, bannedChannels: 0 });
+  const [channelsPagination, setChannelsPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
   const [channelsSearchInput, setChannelsSearchInput] = useState('');
   const [channelsSearch, setChannelsSearch] = useState('');
   const [channelsStatusFilter, setChannelsStatusFilter] = useState('ALL');
+  const [channelsPage, setChannelsPage] = useState(1);
   const [channelModal, setChannelModal] = useState({ open: false, mode: 'add', channel: null });
   const [recoveryModalOpen, setRecoveryModalOpen] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
@@ -200,15 +187,8 @@ export default function App() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setAdsSearch(adsSearchInput);
-      setBroadcastPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [adsSearchInput]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
       setChannelsSearch(channelsSearchInput);
+      setChannelsPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [channelsSearchInput]);
@@ -279,25 +259,10 @@ export default function App() {
           })
         );
       }
-      if (targets.includes('broadcastLogs')) {
-        const qs = buildPaginationQuery({
-          page: broadcastPage,
-          limit: 20,
-          search: adsSearch,
-          targetGroup: adsTargetFilter,
-        });
-        requests.push(
-          parseJson(`/api/broadcast/logs?${qs}`, 'Broadcast Logs').then((json) => {
-            setBroadcastLogs(json.data);
-            if (json.pagination) setBroadcastPagination(json.pagination);
-            if (json.summary) setAdsSummary(json.summary);
-          })
-        );
-      }
       if (targets.includes('channels')) {
         const qs = buildPaginationQuery({
-          page: 1,
-          limit: 50,
+          page: channelsPage,
+          limit: 20,
           search: channelsSearch,
           status: channelsStatusFilter,
         });
@@ -305,6 +270,7 @@ export default function App() {
           parseJson(`/api/channels?${qs}`, 'Channels').then((json) => {
             setChannels(json.data);
             if (json.summary) setChannelsSummary(json.summary);
+            if (json.pagination) setChannelsPagination(json.pagination);
           })
         );
       }
@@ -337,9 +303,7 @@ export default function App() {
     paymentsStatus,
     thumbsPage,
     thumbsSearch,
-    broadcastPage,
-    adsSearch,
-    adsTargetFilter,
+    channelsPage,
     channelsSearch,
     channelsStatusFilter,
   ]);
@@ -464,11 +428,10 @@ export default function App() {
               users={users}
               payments={payments}
               paymentsSummary={paymentsSummary}
+              channels={channels}
+              thumbnails={thumbnails}
               onNavigate={(tab) => {
-                if (tab === 'ads-send') {
-                  setActiveTab('ads-logs');
-                  setSendAdsModalOpen(true);
-                } else if (tab === 'channels-recovery') {
+                if (tab === 'channels-recovery') {
                   setActiveTab('channels');
                   setRecoveryModalOpen(true);
                 } else if (tab === 'videos-add') {
@@ -523,38 +486,20 @@ export default function App() {
             />
           )}
 
-          {/* 4. Ads Management */}
-          {activeTab === 'ads-logs' && (
-            <BroadcastTab
-              broadcastLogs={broadcastLogs}
-              summary={adsSummary}
-              pagination={broadcastPagination}
-              searchInput={adsSearchInput}
-              onSearchChange={setAdsSearchInput}
-              targetFilter={adsTargetFilter}
-              onTargetFilterChange={(val) => {
-                setAdsTargetFilter(val);
-                setBroadcastPage(1);
-              }}
-              onPageChange={setBroadcastPage}
-              isSendModalOpen={sendAdsModalOpen}
-              onOpenSendModal={() => setSendAdsModalOpen(true)}
-              onCloseSendModal={() => setSendAdsModalOpen(false)}
-              initialLoading={initialLoading}
-              onUnauthorized={handleUnauthorized}
-              onSent={() => fetchData({ manual: true })}
-            />
-          )}
-
-          {/* 5. Channel Management */}
+          {/* 4. Channel Management */}
           {activeTab === 'channels' && (
             <ChannelsPage
               channels={channels}
               summary={channelsSummary}
+              pagination={channelsPagination}
               searchInput={channelsSearchInput}
               onSearchChange={setChannelsSearchInput}
               statusFilter={channelsStatusFilter}
-              onStatusFilterChange={setChannelsStatusFilter}
+              onStatusFilterChange={(val) => {
+                setChannelsStatusFilter(val);
+                setChannelsPage(1);
+              }}
+              onPageChange={setChannelsPage}
               onAddChannel={() => setChannelModal({ open: true, mode: 'add', channel: null })}
               onEditChannel={(ch) => setChannelModal({ open: true, mode: 'edit', channel: ch })}
               onCheckChannel={handleCheckChannel}

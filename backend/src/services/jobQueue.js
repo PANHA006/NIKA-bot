@@ -7,7 +7,6 @@ import { PgBoss } from 'pg-boss';
  * ⚠️ Module នេះមិនភ្ជាប់ Database ពេល Import ឡើយ — ត្រូវហៅ startJobQueue() ដោយដៃ។
  */
 
-export const BROADCAST_QUEUE = 'broadcast.send';
 export const VIDEO_POST_QUEUE = 'video.post';
 export const CHANNEL_SYNC_QUEUE = 'channel.sync_videos';
 
@@ -55,7 +54,6 @@ export const startJobQueue = async ({
       boss.on('error', (error) => console.error('❌ pg-boss error:', error.message));
 
       await boss.start();
-      await boss.createQueue(BROADCAST_QUEUE);
       await boss.createQueue(VIDEO_POST_QUEUE);
       await boss.createQueue(CHANNEL_SYNC_QUEUE);
 
@@ -82,19 +80,10 @@ export const startJobQueue = async ({
  * @param {(payload: object) => Promise<void>} handlers.onBroadcast
  * @param {(payload: object) => Promise<void>} handlers.onVideoPost
  */
-export const registerJobWorkers = async ({ onBroadcast, onVideoPost, onChannelSync } = {}) => {
+export const registerJobWorkers = async ({ onVideoPost, onChannelSync } = {}) => {
   if (!state.ready || !state.boss) return false;
 
   try {
-    if (typeof onBroadcast === 'function') {
-      const id = await state.boss.work(BROADCAST_QUEUE, { batchSize: 1 }, async (jobs) => {
-        for (const job of jobs) {
-          await onBroadcast(job.data);
-        }
-      });
-      state.workerIds.push(id);
-    }
-
     if (typeof onVideoPost === 'function') {
       const id = await state.boss.work(VIDEO_POST_QUEUE, { batchSize: 1 }, async (jobs) => {
         for (const job of jobs) {
@@ -126,11 +115,6 @@ export const registerJobWorkers = async ({ onBroadcast, onVideoPost, onChannelSy
  */
 export const jobQueue = {
   isReady: () => state.ready,
-
-  enqueueBroadcast: async (payload) => {
-    if (!state.ready || !state.boss) return null;
-    return state.boss.send(BROADCAST_QUEUE, payload, defaultJobOptions());
-  },
 
   enqueueVideoPost: async (payload) => {
     if (!state.ready || !state.boss) return null;

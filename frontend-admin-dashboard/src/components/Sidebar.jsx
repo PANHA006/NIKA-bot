@@ -22,10 +22,6 @@ export default function Sidebar({
       items: [{ id: 'payments', icon: '💳', label: 'Payments' }],
     },
     {
-      title: 'Ads Management',
-      items: [{ id: 'ads-logs', icon: '📢', label: 'Ads Logs' }],
-    },
-    {
       title: 'Channel Management',
       items: [{ id: 'channels', icon: '📡', label: 'Channels' }],
     },

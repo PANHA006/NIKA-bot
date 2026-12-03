@@ -7,7 +7,6 @@ import { KEYBOARD_BUTTONS } from './config/keyboards.js';
 import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentService.js';
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
-import { broadcastAdMessage } from './services/broadcastService.js';
 import {
   postVideoToTargets,
   repostMissingVideosToChannel,
@@ -20,7 +19,10 @@ import {
   linkDiscussionPostToVideo,
   saveStorageMediaFromChannelPost,
 } from './services/episodeService.js';
-import { handleGroupServiceMessage } from './utils/groupModeration.js';
+import {
+  handleGroupServiceMessage,
+  handleUnauthorizedGroupMedia,
+} from './utils/groupModeration.js';
 
 // Import Handlers
 import {
@@ -48,6 +50,7 @@ import {
   videoBackHandler,
 } from './handlers/commands/videoThumbnail.js';
 import {
+  cancelPaymentButtonHandler,
   paymentCommandHandler,
   selectPlanHandler,
   verifyPaymentButtonHandler,
@@ -63,6 +66,9 @@ bot.use(loggerMiddleware);
 // លុបសារ Join/Leave (new_chat_members / left_chat_member) ដោយស្វ័យប្រវត្តិក្នុងគ្រប់ Group/Discussion
 bot.use(async (ctx, next) => {
   if (await handleGroupServiceMessage(ctx)) {
+    return;
+  }
+  if (await handleUnauthorizedGroupMedia(ctx)) {
     return;
   }
   return next();
@@ -148,6 +154,7 @@ bot.action('btn_pay_admin', paymentAdminHandler);
 // Callback Handlers សម្រាប់ជ្រើសរើស Plan និងផ្ទៀងផ្ទាត់ការបង់ប្រាក់
 bot.action(/^pay_plan:/, selectPlanHandler);
 bot.action(/^verify_pay:/, verifyPaymentButtonHandler);
+bot.action(/^cancel_pay:/, cancelPaymentButtonHandler);
 
 // Help Buttons Callback Handlers
 bot.action('help_channel', helpChannelHandler);
@@ -186,12 +193,9 @@ const launchBot = async () => {
     }, 5 * 60 * 1000);
     channelHealthTimer.unref();
 
-    // 🧵 ចាប់ផ្ដើម Job Queue (pg-boss) សម្រាប់ Broadcast និង Video នៅ Background
+    // 🧵 ចាប់ផ្ដើម Job Queue (pg-boss) សម្រាប់ Video និង Channel Sync នៅ Background
     await startJobQueue();
     await registerJobWorkers({
-      onBroadcast: async (payload) => {
-        await broadcastAdMessage(payload);
-      },
       onVideoPost: async (payload) => {
         await postVideoToTargets({
           thumbnailId: payload.thumbnailId,

@@ -2,6 +2,10 @@ import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
+import {
+  applyCommentOnlyGroupPermissions,
+  isContentProtectionEnabled,
+} from '../utils/groupModeration.js';
 
 // ទាញយក Channel ID ពី Environment Variable (ឬ Database `channels` table)
 let activeChannelId = process.env.CHANNEL_ID?.trim() || null;
@@ -546,22 +550,40 @@ export const parseMediaInput = (videoThumbnail) => {
 
 let cachedBotUsername = process.env.BOT_USERNAME?.replace(/^@/, '').trim() || null;
 
+const resolveFreeActionUrls = async (telegram = bot.telegram) => {
+  if (!cachedBotUsername) {
+    if (bot?.botInfo?.username) {
+      cachedBotUsername = bot.botInfo.username;
+    } else if (typeof telegram?.getMe === 'function') {
+      const me = await telegram.getMe().catch(() => null);
+      if (me?.username) cachedBotUsername = me.username;
+    }
+  }
+  const username = cachedBotUsername || 'nika_plus_bot';
+  const botUrl = `https://t.me/${username}?start=buy_vip`;
+  const { serviceUrl } = await getFreeChannelLinks(telegram).catch(() => ({}));
+  return { botUrl, serviceUrl: serviceUrl || null };
+};
+
 /**
- * បង្កើត Inline Buttons (បើក Bot ទិញ VIP + មើលវិក្កយបត្រ) សម្រាប់ Video/EP នៅក្នុង Channel FREE
+ * បង្កើត Text Link HTML សម្រាប់ Caption ក្នុង Channel FREE (រក្សាប៊ូតុង Leave a comment ឱ្យបង្ហាញ)
+ */
+export const buildFreeChannelCaptionLinks = async (telegram = bot.telegram) => {
+  try {
+    const { botUrl, serviceUrl } = await resolveFreeActionUrls(telegram);
+    const receiptPart = serviceUrl ? `  |  <a href="${escapeHtml(serviceUrl)}">🧾 មើលវិក្កយបត្រ</a>` : '';
+    return `\n\n👉 <a href="${escapeHtml(botUrl)}">🤖 បើក Bot / ទិញ VIP</a>${receiptPart}`;
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * បង្កើត Inline Buttons (បើក Bot ទិញ VIP + មើលវិក្កយបត្រ) សម្រាប់ EP Comments ក្នុង Group FREE
  */
 export const buildFreeChannelActionKeyboard = async (telegram = bot.telegram) => {
   try {
-    if (!cachedBotUsername) {
-      if (bot?.botInfo?.username) {
-        cachedBotUsername = bot.botInfo.username;
-      } else if (typeof telegram?.getMe === 'function') {
-        const me = await telegram.getMe().catch(() => null);
-        if (me?.username) cachedBotUsername = me.username;
-      }
-    }
-    const username = cachedBotUsername || 'nika_plus_bot';
-    const botUrl = `https://t.me/${username}?start=buy_vip`;
-    const { serviceUrl } = await getFreeChannelLinks(telegram).catch(() => ({}));
+    const { botUrl, serviceUrl } = await resolveFreeActionUrls(telegram);
     const row = [Markup.button.url('🤖 បើក Bot / ទិញ VIP', botUrl)];
     if (serviceUrl) {
       row.push(Markup.button.url('🧾 មើលវិក្កយបត្រ', serviceUrl));
@@ -576,7 +598,7 @@ export const buildFreeChannelActionKeyboard = async (telegram = bot.telegram) =>
  * Post Video Title, Thumbnail និង Description ទៅ Channel ឬ Chat (គាំទ្រ Document និង Photo)
  */
 export const postVideoToFreeChannel = async (
-  { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', replyMarkup = null },
+  { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', replyMarkup = null, captionSuffix = '' },
   telegram = bot.telegram,
   channelId = activeFreeChannelId
 ) => {
@@ -585,16 +607,18 @@ export const postVideoToFreeChannel = async (
     return { success: false, error: 'Free Channel ID not configured' };
   }
 
-  const caption = buildVideoCaption(videoTitle, description);
+  const caption = `${buildVideoCaption(videoTitle, description)}${captionSuffix || ''}`;
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
   const extraMarkup = replyMarkup && typeof replyMarkup === 'object' ? replyMarkup : {};
+  const protectContent = isContentProtectionEnabled();
 
   try {
     if (normalizedSendAs === 'DOCUMENT') {
       const sent = await telegram.sendDocument(channelId, mediaInput, {
         caption,
         parse_mode: 'HTML',
+        protect_content: protectContent,
         ...extraMarkup,
       });
       return { success: true, method: 'document', messageId: sent?.message_id ?? null };
@@ -603,6 +627,7 @@ export const postVideoToFreeChannel = async (
     const sent = await telegram.sendPhoto(channelId, mediaInput, {
       caption,
       parse_mode: 'HTML',
+      protect_content: protectContent,
       ...extraMarkup,
     });
     return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
@@ -614,6 +639,7 @@ export const postVideoToFreeChannel = async (
         : `${caption}\n\n🖼️ <a href="${escapeHtml(videoThumbnail)}">មើលរូបភាព Thumbnail</a>`;
       const sent = await telegram.sendMessage(channelId, fallbackText, {
         parse_mode: 'HTML',
+        protect_content: protectContent,
         ...extraMarkup,
       });
       return { success: true, method: 'message', messageId: sent?.message_id ?? null };
@@ -642,6 +668,9 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
         const chatInfo = await telegram.getChat(ch.channelId);
         if (chatInfo?.linked_chat_id) {
           detectedDiscussionId = String(chatInfo.linked_chat_id);
+          if (ch.role !== 'STORAGE') {
+            await applyCommentOnlyGroupPermissions(detectedDiscussionId, telegram);
+          }
         }
         setChannelDiscussionId(ch.channelId, detectedDiscussionId);
         liveCount += 1;
@@ -778,11 +807,11 @@ export const postVideoToTargets = async (
       }
     }
 
+    const sharedCaptionSuffix = await buildFreeChannelCaptionLinks(telegram);
+
     for (const target of targetList) {
-      const replyMarkup =
-        target.role === 'FREE' ? await buildFreeChannelActionKeyboard(telegram) : null;
       const res = await postVideoToFreeChannel(
-        { videoTitle, videoThumbnail, description, sendAs, replyMarkup },
+        { videoTitle, videoThumbnail, description, sendAs, captionSuffix: sharedCaptionSuffix },
         telegram,
         target.channelId
       );
@@ -816,10 +845,12 @@ export const postVideoToTargets = async (
       botUsers = [];
     }
 
+    const botCaptionSuffix = await buildFreeChannelCaptionLinks(telegram);
+
     for (const user of botUsers) {
       if (!user.telegramId) continue;
       const res = await postVideoToFreeChannel(
-        { videoTitle, videoThumbnail, description, sendAs },
+        { videoTitle, videoThumbnail, description, sendAs, captionSuffix: botCaptionSuffix },
         telegram,
         user.telegramId
       );
@@ -864,7 +895,8 @@ export const updateTelegramVideoPosts = async (
     return { updatedCount: 0, failedCount: 0 };
   }
 
-  const caption = buildVideoCaption(videoTitle, description);
+  const captionSuffix = await buildFreeChannelCaptionLinks(telegram);
+  const caption = `${buildVideoCaption(videoTitle, description)}${captionSuffix}`;
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   let updatedCount = 0;
   let failedCount = 0;
@@ -998,82 +1030,156 @@ export const computeVideoChannelCoverage = (sentPosts = [], activeChannels = [])
   };
 };
 
+const singleFlightLocks = new Map();
+const channelSyncProgress = new Map();
+
+export const getChannelSyncProgress = () => Array.from(channelSyncProgress.values());
+
+const runSingleFlight = async (key, task) => {
+  if (singleFlightLocks.has(key)) {
+    return singleFlightLocks.get(key);
+  }
+  const promise = Promise.resolve().then(task);
+  singleFlightLocks.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    if (singleFlightLocks.get(key) === promise) {
+      singleFlightLocks.delete(key);
+    }
+  }
+};
+
 /**
  * បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅកាន់ Channel ថ្មី/ជាក់លាក់ ជាជំហានៗ (Step-by-Step, Resumable)
- * រក្សាទុក sentPosts ភ្លាមៗបន្ទាប់ពីវីដេអូនីមួយៗ ដើម្បីកុំឱ្យបាត់បង់បើផ្អាក ឬហៅម្ដងទៀត
+ * រក្សាទុក sentPosts ភ្លាមៗបន្ទាប់ពីវីដេអូនីមួយៗ និងបញ្ជូន EP Comments តាមលំដាប់ (សម្រាប់ 100+ Videos)
  */
 export const repostMissingVideosToChannel = async (
-  { channelId, role, delayMs = 350 },
+  { channelId, role, delayMs = 350, syncEpisodes = true },
   telegram = bot.telegram
 ) => {
   const cleanChannelId = String(channelId || '').trim();
   const cleanRole = String(role || 'BACKUP').trim().toUpperCase();
   if (!cleanChannelId || cleanRole === 'SERVICE') {
-    return { totalMissing: 0, postedCount: 0, failedCount: 0 };
+    return { totalMissing: 0, postedCount: 0, failedCount: 0, postedEpisodes: 0 };
   }
 
-  const allVideos = await prisma.videoThumbnail.findMany({
-    orderBy: { createdAt: 'asc' },
-  });
+  return runSingleFlight(`channel:${cleanChannelId}`, async () => {
+    const allVideos = await prisma.videoThumbnail.findMany({
+      orderBy: { createdAt: 'asc' },
+      include: { episodes: { select: { id: true } } },
+    });
 
-  const missingVideos = allVideos.filter((v) => {
-    const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
-    return !posts.some((p) => String(p?.chatId) === cleanChannelId && p?.messageId);
-  });
+    const missingVideos = allVideos.filter((v) => {
+      const posts = Array.isArray(v.sentPosts) ? v.sentPosts : [];
+      return !posts.some((p) => String(p?.chatId) === cleanChannelId && p?.messageId);
+    });
 
-  let postedCount = 0;
-  let failedCount = 0;
+    let postedCount = 0;
+    let failedCount = 0;
+    let processedVideos = 0;
+    let postedEpisodes = 0;
+    const sharedCaptionSuffix = await buildFreeChannelCaptionLinks(telegram);
 
-  for (const video of missingVideos) {
-    try {
-      const res = await withTelegramRetry(() =>
-        postVideoToFreeChannel(
-          {
-            videoTitle: video.videoTitle,
-            videoThumbnail: video.videoThumbnail,
-            description: video.description,
-            sendAs: video.sendAs || 'DOCUMENT',
-          },
-          telegram,
-          cleanChannelId
-        )
-      );
+    const progressRecord = {
+      channelId: cleanChannelId,
+      role: cleanRole,
+      status: missingVideos.length === 0 ? 'COMPLETED' : 'RUNNING',
+      totalVideos: missingVideos.length,
+      processedVideos: 0,
+      postedCount: 0,
+      failedCount: 0,
+      postedEpisodes: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    channelSyncProgress.set(cleanChannelId, progressRecord);
 
-      if (res.success && res.messageId) {
-        const existingPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
-        const updatedPosts = [
-          ...existingPosts,
-          {
-            chatId: cleanChannelId,
-            messageId: res.messageId,
-            method: res.method,
-            targetType: 'channel',
-            role: cleanRole,
-          },
-        ];
+    for (const video of missingVideos) {
+      try {
+        const res = await withTelegramRetry(() =>
+          postVideoToFreeChannel(
+            {
+              videoTitle: video.videoTitle,
+              videoThumbnail: video.videoThumbnail,
+              description: video.description,
+              sendAs: video.sendAs || 'DOCUMENT',
+              captionSuffix: sharedCaptionSuffix,
+            },
+            telegram,
+            cleanChannelId
+          )
+        );
 
-        await prisma.videoThumbnail.update({
-          where: { id: video.id },
-          data: { sentPosts: updatedPosts },
-        });
-        postedCount += 1;
-      } else {
+        if (res.success && res.messageId) {
+          const existingPosts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
+          const updatedPosts = [
+            ...existingPosts,
+            {
+              chatId: cleanChannelId,
+              messageId: res.messageId,
+              method: res.method,
+              targetType: 'channel',
+              role: cleanRole,
+            },
+          ];
+
+          await persistSentPostsMergingLinks(
+            video.id,
+            video.sendAs || 'DOCUMENT',
+            updatedPosts
+          );
+          postedCount += 1;
+
+          // បើ Video មាន EP ហើយ Channel នេះអាចមាន Discussion → រង់ចាំ auto-forward បន្តិច រួចបញ្ជូន EP Comments តាមលំដាប់
+          if (syncEpisodes && Array.isArray(video.episodes) && video.episodes.length > 0) {
+            if (delayMs > 0) {
+              await new Promise((r) => setTimeout(r, Math.max(delayMs, 1200)));
+            }
+            const { postPendingEpisodesToDiscussion } = await import('./episodeService.js');
+            const epRes = await postPendingEpisodesToDiscussion(video.id, telegram, {
+              delayMs,
+            }).catch(() => ({ postedCount: 0 }));
+            postedEpisodes += epRes?.postedCount || 0;
+          }
+        } else {
+          failedCount += 1;
+        }
+      } catch (err) {
         failedCount += 1;
+        console.warn(`⚠️ Repost video #${video.id} to ${cleanChannelId} failed:`, err.message);
       }
-    } catch (err) {
-      failedCount += 1;
-      console.warn(`⚠️ Repost video #${video.id} to ${cleanChannelId} failed:`, err.message);
+
+      processedVideos += 1;
+      channelSyncProgress.set(cleanChannelId, {
+        ...progressRecord,
+        processedVideos,
+        postedCount,
+        failedCount,
+        postedEpisodes,
+        status: processedVideos >= missingVideos.length ? 'COMPLETED' : 'RUNNING',
+        updatedAt: new Date().toISOString(),
+      });
+
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
     }
 
-    if (delayMs > 0) {
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
+    channelSyncProgress.set(cleanChannelId, {
+      ...progressRecord,
+      processedVideos,
+      postedCount,
+      failedCount,
+      postedEpisodes,
+      status: 'COMPLETED',
+      updatedAt: new Date().toISOString(),
+    });
 
-  console.log(
-    `📡 Sync Videos ទៅ ${cleanRole} (${cleanChannelId}): ជោគជ័យ ${postedCount}/${missingVideos.length}, បរាជ័យ ${failedCount}`
-  );
-  return { totalMissing: missingVideos.length, postedCount, failedCount };
+    console.log(
+      `📡 Sync Videos ទៅ ${cleanRole} (${cleanChannelId}): ជោគជ័យ ${postedCount}/${missingVideos.length} (${postedEpisodes} EPs), បរាជ័យ ${failedCount}`
+    );
+    return { totalMissing: missingVideos.length, postedCount, failedCount, postedEpisodes };
+  });
 };
 
 const isDeletedMessageError = (err) =>
@@ -1094,6 +1200,7 @@ export const verifyAndCleanSentPosts = async (videoId, telegram = bot.telegram) 
   const posts = Array.isArray(video.sentPosts) ? video.sentPosts : [];
   const keptPosts = [];
   const removedChatIds = new Set();
+  const removedRoles = new Set();
 
   for (const post of posts) {
     if (post?.targetType !== 'channel' || !post?.chatId || !post?.messageId) {
@@ -1118,6 +1225,7 @@ export const verifyAndCleanSentPosts = async (videoId, telegram = bot.telegram) 
       keptPosts.push(post);
     } else {
       removedChatIds.add(String(post.chatId));
+      if (post.role) removedRoles.add(String(post.role).toUpperCase());
     }
   }
 
@@ -1131,14 +1239,25 @@ export const verifyAndCleanSentPosts = async (videoId, telegram = bot.telegram) 
   });
 
   if (Array.isArray(video.episodes) && prisma.videoEpisode?.update) {
+    const clearStorage = removedRoles.has('STORAGE');
+    const clearBackup = removedRoles.has('BACKUP');
     for (const ep of video.episodes) {
       const comments = Array.isArray(ep.postedComments) ? ep.postedComments : [];
       const nextComments = comments.filter((c) => !removedChatIds.has(String(c.channelId)));
-      if (nextComments.length !== comments.length) {
+      if (nextComments.length !== comments.length || clearStorage || clearBackup) {
+        const updateData = { postedComments: nextComments };
+        if (clearStorage) {
+          updateData.storageChannelId = null;
+          updateData.storageMessageId = null;
+        }
+        if (clearBackup) {
+          updateData.backupChannelId = null;
+          updateData.backupMessageId = null;
+        }
         await prisma.videoEpisode
           .update({
             where: { id: ep.id },
-            data: { postedComments: nextComments },
+            data: updateData,
           })
           .catch(() => {});
       }
@@ -1156,78 +1275,80 @@ export const repostVideoToMissingChannels = async (
   telegram = bot.telegram,
   { delayMs = 200, verify = true } = {}
 ) => {
-  let removedCount = 0;
-  if (verify && typeof telegram?.callApi === 'function') {
-    const verifyRes = await verifyAndCleanSentPosts(videoId, telegram).catch(() => ({
-      removedCount: 0,
-    }));
-    removedCount = verifyRes.removedCount || 0;
-  }
+  return runSingleFlight(`video:${Number(videoId)}`, async () => {
+    let removedCount = 0;
+    if (verify && typeof telegram?.callApi === 'function') {
+      const verifyRes = await verifyAndCleanSentPosts(videoId, telegram).catch(() => ({
+        removedCount: 0,
+      }));
+      removedCount = verifyRes.removedCount || 0;
+    }
 
-  const video = await prisma.videoThumbnail.findUnique({ where: { id: Number(videoId) } });
-  if (!video) {
-    const err = new Error('រកមិនឃើញ Video នេះទេ');
-    err.statusCode = 404;
-    throw err;
-  }
+    const video = await prisma.videoThumbnail.findUnique({ where: { id: Number(videoId) } });
+    if (!video) {
+      const err = new Error('រកមិនឃើញ Video នេះទេ');
+      err.statusCode = 404;
+      throw err;
+    }
 
-  const activeChannels = await getActiveVideoTargetChannels();
-  const coverage = computeVideoChannelCoverage(video.sentPosts, activeChannels);
-  if (coverage.missing.length === 0) {
-    return { postedCount: 0, failedCount: 0, missingRemaining: 0, removedCount };
-  }
+    const activeChannels = await getActiveVideoTargetChannels();
+    const coverage = computeVideoChannelCoverage(video.sentPosts, activeChannels);
+    if (coverage.missing.length === 0) {
+      return { postedCount: 0, failedCount: 0, missingRemaining: 0, removedCount };
+    }
 
-  let updatedPosts = Array.isArray(video.sentPosts) ? [...video.sentPosts] : [];
-  let postedCount = 0;
-  let failedCount = 0;
+    let updatedPosts = Array.isArray(video.sentPosts) ? [...video.sentPosts] : [];
+    let postedCount = 0;
+    let failedCount = 0;
+    const sharedCaptionSuffix = await buildFreeChannelCaptionLinks(telegram);
 
-  for (const ch of coverage.missing) {
-    try {
-      const replyMarkup =
-        ch.role === 'FREE' ? await buildFreeChannelActionKeyboard(telegram) : null;
-      const res = await withTelegramRetry(() =>
-        postVideoToFreeChannel(
-          {
-            videoTitle: video.videoTitle,
-            videoThumbnail: video.videoThumbnail,
-            description: video.description,
-            sendAs: video.sendAs || 'DOCUMENT',
-            replyMarkup,
-          },
-          telegram,
-          ch.channelId
-        )
-      );
+    for (const ch of coverage.missing) {
+      try {
+        const res = await withTelegramRetry(() =>
+          postVideoToFreeChannel(
+            {
+              videoTitle: video.videoTitle,
+              videoThumbnail: video.videoThumbnail,
+              description: video.description,
+              sendAs: video.sendAs || 'DOCUMENT',
+              captionSuffix: sharedCaptionSuffix,
+            },
+            telegram,
+            ch.channelId
+          )
+        );
 
-      if (res.success && res.messageId) {
-        updatedPosts.push({
-          chatId: ch.channelId,
-          messageId: res.messageId,
-          method: res.method,
-          targetType: 'channel',
-          role: ch.role,
-        });
-        await prisma.videoThumbnail.update({
-          where: { id: video.id },
-          data: { sentPosts: updatedPosts },
-        });
-        postedCount += 1;
-      } else {
+        if (res.success && res.messageId) {
+          updatedPosts.push({
+            chatId: ch.channelId,
+            messageId: res.messageId,
+            method: res.method,
+            targetType: 'channel',
+            role: ch.role,
+          });
+          await persistSentPostsMergingLinks(
+            video.id,
+            video.sendAs || 'DOCUMENT',
+            updatedPosts
+          );
+          postedCount += 1;
+        } else {
+          failedCount += 1;
+        }
+      } catch {
         failedCount += 1;
       }
-    } catch {
-      failedCount += 1;
+
+      if (delayMs > 0) {
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
     }
 
-    if (delayMs > 0) {
-      await new Promise((r) => setTimeout(r, delayMs));
-    }
-  }
-
-  return {
-    postedCount,
-    failedCount,
-    missingRemaining: Math.max(0, coverage.missing.length - postedCount),
-    removedCount,
-  };
+    return {
+      postedCount,
+      failedCount,
+      missingRemaining: Math.max(0, coverage.missing.length - postedCount),
+      removedCount,
+    };
+  });
 };

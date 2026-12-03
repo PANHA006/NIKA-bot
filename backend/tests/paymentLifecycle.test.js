@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
 import { bot } from '../src/config/bot.js';
 import {
+  cancelPendingPaymentOrder,
   cleanupExpiredPayments,
+  createPaymentInvoice,
   sendPaymentFailedNotification,
 } from '../src/services/paymentService.js';
 
@@ -137,5 +139,59 @@ describe('Payment lifecycle: Pending->Failed (15m), Failed cleanup (24h), and Bo
       deletedArgs.where.createdAt.lt.getTime(),
       new Date(nowMs - 30 * 24 * 60 * 60 * 1000).getTime()
     );
+  });
+
+  it('reuses existing active PENDING QR for the same plan and enforces cooldown', async () => {
+    const origCooldown = process.env.PAYMENT_QR_COOLDOWN_MS;
+    process.env.PAYMENT_QR_COOLDOWN_MS = '0';
+
+    let createdCount = 0;
+    prisma.payment = {
+      findFirst: async () => ({
+        orderId: 'INV-REUSE-1',
+        userId: 501,
+        amount: 1,
+        planType: 'MONTHLY',
+        qrString: '000201010212...',
+        qrImage: 'BASE64_IMAGE',
+        transactionRef: 'MD5-REUSE',
+      }),
+      create: async () => {
+        createdCount += 1;
+        return {};
+      },
+    };
+
+    try {
+      const reused = await createPaymentInvoice({ userId: 501, planType: 'MONTHLY', amount: 1 });
+      assert.equal(reused.success, true);
+      assert.equal(reused.reused, true);
+      assert.equal(reused.orderId, 'INV-REUSE-1');
+      assert.equal(createdCount, 0);
+
+      process.env.PAYMENT_QR_COOLDOWN_MS = '30000';
+      const limited = await createPaymentInvoice({ userId: 501, planType: 'MONTHLY', amount: 1 });
+      assert.equal(limited.success, false);
+      assert.equal(limited.errorCode, 'QR_RATE_LIMITED');
+      assert.ok(limited.retryAfterSec >= 1);
+    } finally {
+      if (origCooldown === undefined) delete process.env.PAYMENT_QR_COOLDOWN_MS;
+      else process.env.PAYMENT_QR_COOLDOWN_MS = origCooldown;
+    }
+  });
+
+  it('cancels a PENDING order directly via cancelPendingPaymentOrder', async () => {
+    let updateWhere = null;
+    prisma.payment = {
+      updateMany: async ({ where }) => {
+        updateWhere = where;
+        return { count: 1 };
+      },
+    };
+
+    const res = await cancelPendingPaymentOrder({ userId: 501, orderId: 'INV-CANCEL-1' });
+    assert.equal(res.cancelled, true);
+    assert.equal(updateWhere.orderId, 'INV-CANCEL-1');
+    assert.equal(updateWhere.status, 'PENDING');
   });
 });

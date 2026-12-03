@@ -78,19 +78,16 @@ export function getEndpointsForTab(activeTab) {
   switch (activeTab) {
     case 'dashboard':
     case 'overview':
-      return ['stats', 'users', 'payments'];
+      return ['stats', 'users', 'payments', 'channels', 'thumbnails'];
     case 'users':
       return ['stats', 'users'];
     case 'payments':
       return ['stats', 'payments'];
-    case 'ads-logs':
-      return ['stats', 'broadcastLogs'];
     case 'channels':
       return ['stats', 'channels'];
     case 'videos':
     case 'thumbnails':
       return ['stats', 'thumbnails'];
-    case 'recovery':
     default:
       return ['stats'];
   }

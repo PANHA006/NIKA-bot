@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
 import {
   computeVideoChannelCoverage,
+  getChannelSyncProgress,
   repostMissingVideosToChannel,
   repostVideoToMissingChannels,
 } from '../src/services/channelService.js';
@@ -216,11 +217,70 @@ describe('Video Channel Coverage & Step-by-Step Repost', () => {
     assert.equal(res.missingRemaining, 0);
     const freeDoc = sentDocs.find((d) => d.chatId === '-1002');
     assert.ok(freeDoc);
-    assert.ok(freeDoc.extra.reply_markup?.inline_keyboard?.[0]?.length >= 1);
+    assert.equal(freeDoc.extra.reply_markup, undefined);
+    assert.match(freeDoc.extra.caption, /\?start=buy_vip/);
     assert.equal(epUpdates.length, 1);
     assert.deepEqual(
       epUpdates[0].data.postedComments.map((c) => c.channelId),
       ['-1001']
     );
+  });
+
+  it('tracks live progress and syncs EP comments during bulk channel recovery', async () => {
+    const videos = [
+      {
+        id: 201,
+        videoTitle: 'Bulk Movie 1',
+        videoThumbnail: 'https://example.com/1.jpg',
+        description: 'D1',
+        sendAs: 'DOCUMENT',
+        sentPosts: [],
+        episodes: [{ id: 1, episodeNumber: 1, telegramFileId: 'FILE_201', postedComments: [] }],
+      },
+    ];
+    prisma.videoThumbnail = {
+      findMany: async () => videos,
+      findUnique: async ({ where }) => {
+        const v = videos.find((x) => x.id === where.id);
+        return v
+          ? {
+              ...v,
+              sentPosts: [
+                ...(v.sentPosts || []),
+                {
+                  chatId: '-100555666',
+                  messageId: 88,
+                  role: 'VIP',
+                  discussionChatId: '-100777888',
+                  discussionMessageId: 99,
+                },
+              ],
+            }
+          : null;
+      },
+      update: async ({ where, data }) => {
+        const v = videos.find((x) => x.id === where.id);
+        if (v) v.sentPosts = data.sentPosts;
+        return v;
+      },
+    };
+    prisma.videoEpisode = { update: async (args) => args };
+
+    const mockTelegram = {
+      getMe: async () => ({ username: 'nika_plus_bot' }),
+      getChat: async () => ({ invite_link: 'https://t.me/+Service' }),
+      sendDocument: async () => ({ message_id: 88 }),
+    };
+
+    const res = await repostMissingVideosToChannel(
+      { channelId: '-100555666', role: 'VIP', delayMs: 0 },
+      mockTelegram
+    );
+    assert.equal(res.postedCount, 1);
+    assert.equal(res.postedEpisodes, 1);
+    const progress = getChannelSyncProgress().find((p) => p.channelId === '-100555666');
+    assert.equal(progress.status, 'COMPLETED');
+    assert.equal(progress.processedVideos, 1);
+    assert.equal(progress.postedEpisodes, 1);
   });
 });

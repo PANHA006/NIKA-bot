@@ -27,6 +27,8 @@ export default function ThumbnailsTab({
     postTargets: { bot: true, free: true, vip: true, backup: true },
   });
   const [submitting, setSubmitting] = useState(false);
+  const [busyVideoId, setBusyVideoId] = useState(null);
+  const [confirmModal, setConfirmModal] = useState(null); // { type: 'restore' | 'delete', video }
   const [notice, setNotice] = useState(null);
   const [imageMode, setImageMode] = useState('url');
 
@@ -72,50 +74,52 @@ export default function ThumbnailsTab({
     }
   };
 
-  const handleRepostMissing = async (video) => {
+  const executeRestoreSync = async (video) => {
+    if (!video || busyVideoId === video.id) return;
+    setBusyVideoId(video.id);
     try {
-      const res = await apiFetch(
+      const repostRes = await apiFetch(
         `/api/thumbnails/${video.id}/repost-missing`,
         { method: 'POST' },
         { onUnauthorized }
       );
-      const data = await parseSafeJson(res);
-      if (res.ok && data?.success) {
-        const r = data.result || {};
-        const removedInfo = r.removedCount > 0 ? ` (រកឃើញសារលុប ${r.removedCount})` : '';
+      const repostData = await parseSafeJson(repostRes);
+      if (!repostRes.ok || !repostData?.success) {
         setNotice({
-          type: 'success',
-          text: `បានពិនិត្យ & បង្ហោះទៅ Channel ដែលខ្វះ${removedInfo}៖ ជោគជ័យ ${r.postedCount || 0}, បរាជ័យ ${r.failedCount || 0}`,
+          type: 'error',
+          text: repostData?.error || 'មិនអាចពិនិត្យ និងបង្ហោះទៅ Channel ដែលខ្វះបានទេ',
         });
-        onCreated();
-      } else {
-        setNotice({ type: 'error', text: data?.error || 'មិនអាចបង្ហោះទៅ Channel ដែលខ្វះបានទេ' });
+        return;
       }
-    } catch {
-      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
-    }
-  };
 
-  const handlePostEpisodeComments = async (video) => {
-    try {
-      const res = await apiFetch(
-        `/api/thumbnails/${video.id}/episodes/post-comments`,
-        { method: 'POST' },
-        { onUnauthorized }
-      );
-      const data = await parseSafeJson(res);
-      if (res.ok && data?.success) {
-        const r = data.result || {};
-        setNotice({
-          type: 'success',
-          text: `បានបង្ហោះ Comment EP៖ ជោគជ័យ ${r.postedCount || 0}, រំលង ${r.skippedCount || 0}, បរាជ័យ ${r.failedCount || 0}${r.reason ? ` (${r.reason})` : ''}`,
-        });
-        onCreated();
-      } else {
-        setNotice({ type: 'error', text: data?.error || 'មិនអាចបង្ហោះ Comment EP បានទេ' });
+      const r = repostData.result || {};
+      let epSummary = '';
+      if (Array.isArray(video.episodes) && video.episodes.length > 0) {
+        const epRes = await apiFetch(
+          `/api/thumbnails/${video.id}/episodes/post-comments`,
+          { method: 'POST' },
+          { onUnauthorized }
+        );
+        const epData = await parseSafeJson(epRes);
+        if (epRes.ok && epData?.success) {
+          const er = epData.result || {};
+          epSummary = ` | Comment EPs៖ ជោគជ័យ ${er.postedCount || 0}, រំលង ${er.skippedCount || 0}, បរាជ័យ ${er.failedCount || 0}`;
+        } else {
+          epSummary = ` | Comment EPs៖ បរាជ័យ (${epData?.error || 'Error'})`;
+        }
       }
+
+      const removedInfo = r.removedCount > 0 ? ` (រកឃើញសារលុប ${r.removedCount})` : '';
+      setNotice({
+        type: 'success',
+        text: `Restore & Sync${removedInfo}៖ Channels ជោគជ័យ ${r.postedCount || 0}, បរាជ័យ ${r.failedCount || 0}${epSummary}`,
+      });
+      setConfirmModal(null);
+      onCreated();
     } catch {
       setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    } finally {
+      setBusyVideoId(null);
     }
   };
 
@@ -189,15 +193,23 @@ export default function ThumbnailsTab({
     }
   };
 
-  const handleDelete = async (t) => {
-    if (!window.confirm(`តើអ្នកពិតជាចង់លុប Video "${t.videoTitle}" មែនទេ?`)) return;
+  const executeDelete = async (t) => {
+    if (!t || busyVideoId === t.id) return;
+    setBusyVideoId(t.id);
     try {
       const res = await apiFetch(`/api/thumbnails/${t.id}`, { method: 'DELETE' }, { onUnauthorized });
       if (res.ok) {
+        setNotice({ type: 'success', text: `បានលុប Video "${t.videoTitle}" ជោគជ័យ` });
+        setConfirmModal(null);
         onCreated();
+      } else {
+        const data = await parseSafeJson(res);
+        setNotice({ type: 'error', text: data?.error || 'មិនអាចលុប Video បានទេ' });
       }
     } catch {
-      // Handled by next refresh or banner
+      setNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    } finally {
+      setBusyVideoId(null);
     }
   };
 
@@ -377,27 +389,17 @@ export default function ThumbnailsTab({
                       <button
                         type="button"
                         className="mat-btn"
+                        disabled={busyVideoId === t.id}
                         title={
                           t.channelCoverage?.missing?.length > 0
-                            ? `បង្ហោះទៅ Channel ដែលខ្វះ (${t.channelCoverage.missing.map((m) => m.role).join(', ')})`
-                            : 'ពិនិត្យសារដែលលុបក្នុង Telegram & បង្ហោះឡើងវិញ'
+                            ? `Restore & Sync Channels (${t.channelCoverage.missing.map((m) => m.role).join(', ')}) និង EP Comments`
+                            : 'Restore & Sync Channels និង EP Comments'
                         }
-                        onClick={() => handleRepostMissing(t)}
-                        style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c' }}
+                        onClick={() => setConfirmModal({ type: 'restore', video: t })}
+                        style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fed7aa', backgroundColor: '#fff7ed', color: '#c2410c', opacity: busyVideoId === t.id ? 0.5 : 1 }}
                       >
                         🔄
                       </button>
-                      {Array.isArray(t.episodes) && t.episodes.length > 0 && (
-                        <button
-                          type="button"
-                          className="mat-btn"
-                          title="Post EP Comments to VIP Discussion"
-                          onClick={() => handlePostEpisodeComments(t)}
-                          style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid var(--border-divider)', backgroundColor: '#eef2ff', color: '#4338ca' }}
-                        >
-                          💬
-                        </button>
-                      )}
                       <button
                         type="button"
                         className="mat-btn"
@@ -410,11 +412,18 @@ export default function ThumbnailsTab({
                       <button
                         type="button"
                         className="mat-btn"
+                        disabled={busyVideoId === t.id}
                         title="Delete Video"
-                        onClick={() => handleDelete(t)}
-                        style={{ padding: '6px 10px', fontSize: '13px', backgroundColor: '#fee2e2', color: '#b91c1c' }}
+                        onClick={() => setConfirmModal({ type: 'delete', video: t })}
+                        style={{ padding: '6px 10px', fontSize: '13px', border: '1px solid #fca5a5', backgroundColor: '#fee2e2', color: '#dc2626', opacity: busyVideoId === t.id ? 0.5 : 1 }}
                       >
-                        🗑️
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="3 6 5 6 21 6" />
+                          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                          <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                        </svg>
                       </button>
                     </div>
                   </td>
@@ -448,15 +457,26 @@ export default function ThumbnailsTab({
             onClick={(e) => e.stopPropagation()}
             style={{
               width: '100%',
-              maxWidth: '580px',
-              padding: '24px',
+              maxWidth: '900px',
+              padding: 0,
               boxShadow: 'var(--elevation-3)',
               maxHeight: '90vh',
-              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 700 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '18px 24px',
+                borderBottom: '1px solid var(--border-subtle)',
+                flexShrink: 0,
+              }}
+            >
+              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0 }}>
                 {isEdit ? '✏️ កែប្រែ Video Thumbnail' : '➕ បន្ថែម Video Thumbnail ថ្មី'}
               </h2>
               <button
@@ -472,9 +492,9 @@ export default function ThumbnailsTab({
             {notice?.type === 'error' && (
               <div
                 style={{
+                  margin: '14px 24px 0',
                   padding: '10px 14px',
                   borderRadius: '8px',
-                  marginBottom: '14px',
                   backgroundColor: '#ffebee',
                   color: '#c62828',
                   fontSize: '13px',
@@ -485,207 +505,260 @@ export default function ThumbnailsTab({
               </div>
             )}
 
-            <form onSubmit={handleSubmit}>
-              <div style={{ marginBottom: '14px' }}>
-                <label htmlFor="thumb-title" style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  ចំណងជើងវីដេអូ (Video Title) *
-                </label>
-                <input
-                  id="thumb-title"
-                  type="text"
-                  required
-                  placeholder="ឧ. វីដេអូថ្មីពិសេស..."
-                  value={form.videoTitle}
-                  onChange={(e) => setForm({ ...form, videoTitle: e.target.value })}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px' }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <label htmlFor="thumb-url" style={{ fontSize: '13px', fontWeight: 600 }}>
-                    រូបភាព Thumbnail *
-                  </label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="mat-btn"
-                      onClick={() => setImageMode('url')}
-                      style={{
-                        padding: '4px 10px',
-                        fontSize: '12px',
-                        backgroundColor: imageMode === 'url' ? 'var(--primary-light)' : '#fff',
-                        color: imageMode === 'url' ? 'var(--primary)' : 'var(--text-secondary)',
-                        border: '1px solid var(--border-divider)',
-                      }}
-                    >
-                      🔗 ដាក់ URL
-                    </button>
-                    <button
-                      type="button"
-                      className="mat-btn"
-                      onClick={() => setImageMode('upload')}
-                      style={{
-                        padding: '4px 10px',
-                        fontSize: '12px',
-                        backgroundColor: imageMode === 'upload' ? 'var(--primary-light)' : '#fff',
-                        color: imageMode === 'upload' ? 'var(--primary)' : 'var(--text-secondary)',
-                        border: '1px solid var(--border-divider)',
-                      }}
-                    >
-                      📁 Upload រូបភាព
-                    </button>
-                  </div>
-                </div>
-
-                {imageMode === 'url' ? (
-                  <input
-                    id="thumb-url"
-                    type="url"
-                    required
-                    placeholder="https://example.com/thumbnail.jpg"
-                    value={form.videoThumbnail.startsWith('data:image/') ? '' : form.videoThumbnail}
-                    onChange={(e) => setForm({ ...form, videoThumbnail: e.target.value })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px' }}
-                  />
-                ) : (
-                  <input
-                    id="thumb-file"
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px dashed var(--border-divider)', fontSize: '13px', backgroundColor: '#fafafa' }}
-                  />
-                )}
-
-                {form.videoThumbnail && (
-                  <div style={{ marginTop: '10px' }}>
-                    <img
-                      src={form.videoThumbnail}
-                      alt="Preview"
-                      style={{
-                        maxHeight: '220px',
-                        maxWidth: '100%',
-                        borderRadius: '8px',
-                        border: '1px solid var(--border-subtle)',
-                        objectFit: 'cover',
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <label htmlFor="thumb-desc" style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  ការពិពណ៌នា (Description - Optional)
-                </label>
-                <textarea
-                  id="thumb-desc"
-                  rows="3"
-                  placeholder="សរសេរការពិពណ៌នាសម្រាប់វីដេអូនេះ..."
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', fontFamily: 'inherit' }}
-                ></textarea>
-              </div>
-
-              {/* Read-only list of Episodes fetched from Storage Channel Comments (Edit mode) */}
-              {isEdit && Array.isArray(modalState.video?.episodes) && modalState.video.episodes.length > 0 && (
-                <div style={{ marginBottom: '16px', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-primary)' }}>
-                    🎞️ ភាគដែលបានរក្សាទុកពី Storage Comment ({modalState.video.episodes.length} EP)
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '160px', overflowY: 'auto' }}>
-                    {modalState.video.episodes.map((ep) => (
-                      <div key={ep.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 8px', backgroundColor: '#fff', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
-                        <span>
-                          <strong>EP {ep.episodeNumber}</strong> — {ep.title || `ភាគ ${ep.episodeNumber}`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteEpisode(modalState.video.id, ep)}
-                          style={{ padding: '2px 8px', borderRadius: '4px', border: 'none', backgroundColor: '#fee2e2', color: '#b91c1c', cursor: 'pointer', fontSize: '11px' }}
-                        >
-                          លុប
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {!isEdit && (
-                <>
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
-                      ទម្រង់ផ្ញើលើ Telegram (Send As)
+            <form
+              onSubmit={handleSubmit}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}
+            >
+              <div
+                style={{
+                  padding: '22px 24px',
+                  overflowY: 'auto',
+                  flex: 1,
+                  display: 'grid',
+                  gridTemplateColumns: 'minmax(260px, 310px) 1fr',
+                  gap: '24px',
+                  alignItems: 'start',
+                }}
+              >
+                {/* Left Column: Thumbnail Upload / URL & Preview */}
+                <div
+                  style={{
+                    padding: '14px',
+                    borderRadius: '12px',
+                    backgroundColor: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <label htmlFor="thumb-url" style={{ fontSize: '13px', fontWeight: 700 }}>
+                      រូបភាព Thumbnail *
                     </label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {[
-                        { value: 'DOCUMENT', label: '📎 Document (គុណភាពដើម)' },
-                        { value: 'PHOTO', label: '🖼️ Photo' },
-                      ].map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          className="mat-btn"
-                          onClick={() => setForm((prev) => ({ ...prev, sendAs: opt.value }))}
-                          style={{
-                            flex: 1,
-                            justifyContent: 'center',
-                            padding: '8px 12px',
-                            fontSize: '13px',
-                            backgroundColor: form.sendAs === opt.value ? 'var(--primary-light)' : '#fff',
-                            color: form.sendAs === opt.value ? 'var(--primary)' : 'var(--text-secondary)',
-                            border:
-                              form.sendAs === opt.value
-                                ? '1px solid var(--primary)'
-                                : '1px solid var(--border-divider)',
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <button
+                        type="button"
+                        className="mat-btn"
+                        onClick={() => setImageMode('url')}
+                        style={{
+                          padding: '4px 9px',
+                          fontSize: '12px',
+                          backgroundColor: imageMode === 'url' ? 'var(--primary-light)' : '#fff',
+                          color: imageMode === 'url' ? 'var(--primary)' : 'var(--text-secondary)',
+                          border: '1px solid var(--border-divider)',
+                        }}
+                      >
+                        🔗 URL
+                      </button>
+                      <button
+                        type="button"
+                        className="mat-btn"
+                        onClick={() => setImageMode('upload')}
+                        style={{
+                          padding: '4px 9px',
+                          fontSize: '12px',
+                          backgroundColor: imageMode === 'upload' ? 'var(--primary-light)' : '#fff',
+                          color: imageMode === 'upload' ? 'var(--primary)' : 'var(--text-secondary)',
+                          border: '1px solid var(--border-divider)',
+                        }}
+                      >
+                        📁 Upload
+                      </button>
                     </div>
                   </div>
 
-                  <div style={{ marginBottom: '18px', padding: '12px 14px', borderRadius: '8px', backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px', color: 'var(--text-primary)' }}>
-                    🎯 គោលដៅបង្ហោះ (Post Targets) — មិនបង្ហោះទៅ Service Channel ទេ
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    {[
-                      { key: 'bot', label: '🤖 Bot (Users)' },
-                      { key: 'free', label: '🎬 Free Channel' },
-                      { key: 'vip', label: '👑 VIP Channel' },
-                      { key: 'backup', label: '🛟 Backup Channel' },
-                    ].map((target) => (
-                      <label
-                        key={target.key}
-                        style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(form.postTargets?.[target.key])}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              postTargets: {
-                                ...prev.postTargets,
-                                [target.key]: e.target.checked,
-                              },
-                            }))
-                          }
-                        />
-                        <span>{target.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                </>
-              )}
+                  {imageMode === 'url' ? (
+                    <input
+                      id="thumb-url"
+                      type="url"
+                      required
+                      placeholder="https://example.com/thumbnail.jpg"
+                      value={form.videoThumbnail.startsWith('data:image/') ? '' : form.videoThumbnail}
+                      onChange={(e) => setForm({ ...form, videoThumbnail: e.target.value })}
+                      style={{ width: '100%', padding: '9px 11px', borderRadius: '8px', border: '1px solid var(--border-divider)', fontSize: '13px', backgroundColor: '#fff' }}
+                    />
+                  ) : (
+                    <input
+                      id="thumb-file"
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      style={{ width: '100%', padding: '9px 10px', borderRadius: '8px', border: '1px dashed var(--border-divider)', fontSize: '12px', backgroundColor: '#fff' }}
+                    />
+                  )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                  {form.videoThumbnail ? (
+                    <div style={{ marginTop: '12px' }}>
+                      <img
+                        src={form.videoThumbnail}
+                        alt="Preview"
+                        style={{
+                          width: '100%',
+                          maxHeight: '340px',
+                          borderRadius: '10px',
+                          border: '1px solid var(--border-subtle)',
+                          objectFit: 'cover',
+                          display: 'block',
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        height: '220px',
+                        borderRadius: '10px',
+                        border: '1px dashed var(--border-divider)',
+                        backgroundColor: '#fff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-secondary)',
+                        fontSize: '13px',
+                      }}
+                    >
+                      🖼️ Preview Thumbnail
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: Title, Description, Targets / Episodes */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div>
+                    <label htmlFor="thumb-title" style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+                      ចំណងជើងវីដេអូ (Video Title) *
+                    </label>
+                    <input
+                      id="thumb-title"
+                      type="text"
+                      required
+                      placeholder="ឧ. វីដេអូថ្មីពិសេស..."
+                      value={form.videoTitle}
+                      onChange={(e) => setForm({ ...form, videoTitle: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-divider)', fontSize: '14px' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="thumb-desc" style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+                      ការពិពណ៌នា (Description - Optional)
+                    </label>
+                    <textarea
+                      id="thumb-desc"
+                      rows="4"
+                      placeholder="សរសេរការពិពណ៌នាសម្រាប់វីដេអូនេះ..."
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid var(--border-divider)', fontSize: '14px', fontFamily: 'inherit', resize: 'vertical' }}
+                    ></textarea>
+                  </div>
+
+                  {isEdit && Array.isArray(modalState.video?.episodes) && modalState.video.episodes.length > 0 && (
+                    <div style={{ padding: '12px 14px', borderRadius: '10px', backgroundColor: '#f8fafc', border: '1px solid var(--border-subtle)' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-primary)' }}>
+                        🎞️ ភាគដែលបានរក្សាទុកពី Storage Comment ({modalState.video.episodes.length} EP)
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '220px', overflowY: 'auto' }}>
+                        {modalState.video.episodes.map((ep) => (
+                          <div key={ep.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '7px 10px', backgroundColor: '#fff', borderRadius: '6px', border: '1px solid var(--border-subtle)' }}>
+                            <span>
+                              <strong>EP {ep.episodeNumber}</strong> — {ep.title || `ភាគ ${ep.episodeNumber}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteEpisode(modalState.video.id, ep)}
+                              style={{ padding: '3px 10px', borderRadius: '5px', border: '1px solid #fca5a5', backgroundColor: '#fee2e2', color: '#dc2626', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
+                            >
+                              លុប
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!isEdit && (
+                    <>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, marginBottom: '8px' }}>
+                          ទម្រង់ផ្ញើលើ Telegram (Send As)
+                        </label>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          {[
+                            { value: 'DOCUMENT', label: '📎 Document (គុណភាពដើម)' },
+                            { value: 'PHOTO', label: '🖼️ Photo' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              className="mat-btn"
+                              onClick={() => setForm((prev) => ({ ...prev, sendAs: opt.value }))}
+                              style={{
+                                flex: 1,
+                                justifyContent: 'center',
+                                padding: '8px 12px',
+                                fontSize: '13px',
+                                backgroundColor: form.sendAs === opt.value ? 'var(--primary-light)' : '#fff',
+                                color: form.sendAs === opt.value ? 'var(--primary)' : 'var(--text-secondary)',
+                                border:
+                                  form.sendAs === opt.value
+                                    ? '1px solid var(--primary)'
+                                    : '1px solid var(--border-divider)',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div style={{ padding: '12px 14px', borderRadius: '10px', backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)' }}>
+                        <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px', color: 'var(--text-primary)' }}>
+                          🎯 គោលដៅបង្ហោះ (Post Targets) — មិនបង្ហោះទៅ Service Channel ទេ
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          {[
+                            { key: 'bot', label: '🤖 Bot (Users)' },
+                            { key: 'free', label: '🎬 Free Channel' },
+                            { key: 'vip', label: '👑 VIP Channel' },
+                            { key: 'backup', label: '🛟 Backup Channel' },
+                          ].map((target) => (
+                            <label
+                              key={target.key}
+                              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(form.postTargets?.[target.key])}
+                                onChange={(e) =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    postTargets: {
+                                      ...prev.postTargets,
+                                      [target.key]: e.target.checked,
+                                    },
+                                  }))
+                                }
+                              />
+                              <span>{target.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '10px',
+                  padding: '14px 24px',
+                  borderTop: '1px solid var(--border-subtle)',
+                  backgroundColor: '#fff',
+                  flexShrink: 0,
+                }}
+              >
                 <button
                   type="button"
                   className="mat-btn"
@@ -705,6 +778,74 @@ export default function ThumbnailsTab({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal (Restore/Sync & Delete) */}
+      {confirmModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1100,
+            padding: '16px',
+          }}
+        >
+          <div className="mat-card" style={{ width: '100%', maxWidth: '440px', padding: '24px' }}>
+            <h3 style={{ margin: '0 0 10px 0', fontSize: '17px', fontWeight: 700, color: confirmModal.type === 'delete' ? '#dc2626' : '#c2410c' }}>
+              {confirmModal.type === 'delete' ? '🗑️ បញ្ជាក់ការលុប Video' : '🔄 បញ្ជាក់ការ Restore & Sync'}
+            </h3>
+            <p style={{ margin: '0 0 18px 0', fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              {confirmModal.type === 'delete' ? (
+                <>
+                  តើអ្នកពិតជាចង់លុប Video <strong>"{confirmModal.video?.videoTitle}"</strong> មែនទេ?
+                  សកម្មភាពនេះនឹងលុបទាំងក្នុង Database, EP ទាំងអស់ និង Post លើ Telegram Channels។
+                </>
+              ) : (
+                <>
+                  តើអ្នកចង់ពិនិត្យសារដែលបាត់/លុប និងបង្ហោះ Video <strong>"{confirmModal.video?.videoTitle}"</strong> ព្រមទាំង EP Comments ឡើងវិញទៅគ្រប់ Channel មែនទេ?
+                </>
+              )}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                className="mat-btn"
+                disabled={busyVideoId === confirmModal.video?.id}
+                onClick={() => setConfirmModal(null)}
+                style={{ padding: '8px 16px', border: '1px solid var(--border-divider)' }}
+              >
+                បោះបង់
+              </button>
+              <button
+                type="button"
+                className="mat-btn"
+                disabled={busyVideoId === confirmModal.video?.id}
+                onClick={() =>
+                  confirmModal.type === 'delete'
+                    ? executeDelete(confirmModal.video)
+                    : executeRestoreSync(confirmModal.video)
+                }
+                style={{
+                  padding: '8px 18px',
+                  fontWeight: 600,
+                  color: '#fff',
+                  backgroundColor: confirmModal.type === 'delete' ? '#dc2626' : '#ea580c',
+                  opacity: busyVideoId === confirmModal.video?.id ? 0.6 : 1,
+                }}
+              >
+                {busyVideoId === confirmModal.video?.id
+                  ? 'កំពុងដំណើរការ...'
+                  : confirmModal.type === 'delete'
+                  ? 'បញ្ជាក់ លុប'
+                  : 'បញ្ជាក់ Restore & Sync'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -7,14 +7,104 @@ const GATEWAY_ACCOUNT_ID = process.env.GATEWAY_ACCOUNT_ID || 'lorn_davit@bkrt';
 const GATEWAY_MERCHANT_NAME = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
 const GATEWAY_STORE_LABEL = process.env.GATEWAY_STORE_LABEL || 'NIKA Telegram Bot';
 
+const qrCooldownByUser = new Map();
+const getQrCooldownMs = () => {
+  const raw = Number(process.env.PAYMENT_QR_COOLDOWN_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 30 * 1000;
+};
+
+/**
+ * បោះបង់វិក្កយបត្រ PENDING របស់ User ដោយផ្ទាល់ (PENDING ➜ FAILED)
+ */
+export const cancelPendingPaymentOrder = async ({ userId, orderId }) => {
+  if (!orderId) return { cancelled: false };
+  const where = {
+    orderId: String(orderId),
+    status: 'PENDING',
+    ...(userId ? { userId: Number(userId) } : {}),
+  };
+  const updated = await prisma.payment.updateMany({
+    where,
+    data: { status: 'FAILED' },
+  });
+  if (updated?.count > 0 && prisma.userState?.updateMany) {
+    await prisma.userState
+      .updateMany({
+        where: { pendingOrderId: String(orderId) },
+        data: { pendingOrderId: null, currentState: 'IDLE', lastAction: 'PAYMENT_CANCELLED' },
+      })
+      .catch(() => {});
+  }
+  return { cancelled: (updated?.count ?? 0) > 0 };
+};
+
 /**
  * បង្កើតវិក្កយបត្របង់ប្រាក់ និងទាញយក KHQR ពី Gateway API (lorndavid.online)
  * Endpoint: POST /api/v1/khqr/generate
+ * ការពារ Spam: User ១ នាក់មាន PENDING ច្រើនបំផុត ១, Reuse QR ដដែលបើ Plan ដូចគ្នា, និង Cooldown 30s
  * @param {object} params - { userId, planType, amount }
- * @returns {Promise<{ success: boolean, payment: object, qrImage: string, qrString: string, deeplink?: string, md5?: string, error?: string }>}
+ * @returns {Promise<{ success: boolean, payment?: object, qrImage?: string, qrString?: string, deeplink?: string, md5?: string, reused?: boolean, errorCode?: string, retryAfterSec?: number, error?: string }>}
  */
 export const createPaymentInvoice = async ({ userId, planType, amount }) => {
   try {
+    const cooldownMs = getQrCooldownMs();
+    const userKey = userId ? String(userId) : null;
+    if (userKey && cooldownMs > 0) {
+      const lastAt = qrCooldownByUser.get(userKey) || 0;
+      const elapsed = Date.now() - lastAt;
+      if (elapsed < cooldownMs) {
+        const retryAfterSec = Math.max(1, Math.ceil((cooldownMs - elapsed) / 1000));
+        return {
+          success: false,
+          errorCode: 'QR_RATE_LIMITED',
+          retryAfterSec,
+          error: `សូមរង់ចាំ ${retryAfterSec} វិនាទី មុនពេលសុំ QR ថ្មីម្ដងទៀត។`,
+        };
+      }
+    }
+
+    // ពិនិត្យ PENDING ចុងក្រោយរបស់ User (ការពារកុំឱ្យ User ១ នាក់មាន PENDING ច្រើន)
+    if (userId && typeof prisma.payment?.findFirst === 'function') {
+      const configuredMin = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES);
+      const timeoutMin = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 15;
+      const cutoff = new Date(Date.now() - timeoutMin * 60 * 1000);
+      const existingPending = await prisma.payment
+        .findFirst({
+          where: {
+            userId: Number(userId),
+            status: 'PENDING',
+            createdAt: { gt: cutoff },
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+        .catch(() => null);
+
+      if (existingPending) {
+        if (existingPending.planType === planType && (existingPending.qrString || existingPending.qrImage)) {
+          if (userKey) qrCooldownByUser.set(userKey, Date.now());
+          return {
+            success: true,
+            reused: true,
+            payment: existingPending,
+            orderId: existingPending.orderId,
+            amount: Number(existingPending.amount ?? amount),
+            planType: existingPending.planType,
+            qrImage: existingPending.qrImage,
+            qrString: existingPending.qrString,
+            md5: existingPending.transactionRef,
+          };
+        }
+
+        // បើ User ប្ដូរ Plan ថ្មី → បិទ PENDING ចាស់ជាមុន
+        await prisma.payment
+          .updateMany({
+            where: { userId: Number(userId), status: 'PENDING' },
+            data: { status: 'FAILED' },
+          })
+          .catch(() => {});
+      }
+    }
+
     const timestamp = Date.now();
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const orderId = `INV-${timestamp}-${randomSuffix}`;
@@ -97,6 +187,10 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         transactionRef: md5 || `TXN-${orderId}`,
       },
     });
+
+    if (userKey) {
+      qrCooldownByUser.set(userKey, Date.now());
+    }
 
     return {
       success: true,

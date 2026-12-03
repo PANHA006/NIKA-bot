@@ -4,6 +4,7 @@ import { bot } from '../../config/bot.js';
 import {
   clearChatLookupFailure,
   getChannelDiscussionId,
+  getChannelSyncProgress,
   isChatLookupFailing,
   markChatLookupFailure,
   recoverChannelByRole,
@@ -302,6 +303,11 @@ router.post('/:id/check', async (req, res) => {
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });
   }
+});
+
+// GET /api/channels/sync-status - ទាញស្ថានភាព Progress នៃការ Restore/Sync វីដេអូ ១០០+
+router.get('/sync-status', (_req, res) => {
+  return res.json({ success: true, data: getChannelSyncProgress() });
 });
 
 // POST /api/channels/:id/sync-videos - បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅ Channel នេះជាជំហានៗ

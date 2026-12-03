@@ -4,10 +4,7 @@ import {
   checkGatewayPaymentStatus,
   activateSubscription,
 } from '../../services/paymentService.js';
-import {
-  sendInviteLinkToUser,
-  recoverChannelByRole,
-} from '../../services/channelService.js';
+import { sendInviteLinkToUser } from '../../services/channelService.js';
 import { requireAdminAuth } from '../../middlewares/auth.js';
 import { timingSafeEqualStr } from '../../services/authService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
@@ -199,36 +196,6 @@ router.get('/list', requireAdminAuth, async (req, res) => {
         failedToday,
         totalRevenue: Number(Number(revenueAgg?._sum?.amount ?? 0).toFixed(2)),
       },
-    });
-  } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
-  }
-});
-
-/**
- * @deprecated (F25) — ប្រើ POST /api/channels/recover ជំនួស
- * រក្សាទុកសម្រាប់ client ចាស់ ប៉ុន្តែដាក់ header Deprecation + Sunset
- * POST /api/payment/channel/migrate
- */
-router.post('/channel/migrate', requireAdminAuth, async (req, res) => {
-  res.setHeader('Deprecation', 'true');
-  res.setHeader('Link', '</api/channels/recover>; rel="successor-version"');
-  res.setHeader('Sunset', 'Wed, 01 Apr 2026 00:00:00 GMT');
-
-  try {
-    const { new_channel_id, newChannelId, targetRole = 'VIP' } = req.body;
-    const channelId = newChannelId || new_channel_id;
-    if (!channelId) {
-      return res.status(400).json({ success: false, error: 'new_channel_id is required' });
-    }
-
-    // ប្រើ implementation ដូច /api/channels/recover ដើម្បីកុំឱ្យមាន logic ស្ទួន
-    const result = await recoverChannelByRole({ targetRole, newChannelId: channelId });
-    return res.json({
-      success: true,
-      deprecated: true,
-      message: `Migration completed for ${result.sentCount ?? 0} active members. Use /api/channels/recover instead.`,
-      data: result,
     });
   } catch (error) {
     return res.status(500).json({ success: false, error: error.message });

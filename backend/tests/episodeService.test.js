@@ -764,4 +764,122 @@ describe('Video Episodes & Storage Channel', () => {
     assert.match(buttons[0].url, /^https:\/\/t\.me\/.+\?start=buy_vip$/);
     assert.ok(buttons[1].url.startsWith('https://t.me/'));
   });
+
+  it('restores EP comments to new STORAGE thread via telegramFileId when old STORAGE post was deleted', async () => {
+    const ep = {
+      id: 81,
+      videoId: 8,
+      episodeNumber: 1,
+      title: 'ភាគ 1',
+      storageChannelId: '-1005947069889',
+      storageMessageId: 37, // older than new thread discussionMessageId 44
+      backupChannelId: null,
+      backupMessageId: null,
+      telegramFileId: 'FILE_ID_81',
+      postedComments: [],
+    };
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 8,
+        videoTitle: 'Restored Video',
+        sentPosts: [
+          {
+            chatId: '-1005850396273',
+            messageId: 9,
+            role: 'STORAGE',
+            discussionChatId: '-1005947069889',
+            discussionMessageId: 44,
+          },
+        ],
+        episodes: [ep],
+      }),
+    };
+    let updatedData = null;
+    prisma.videoEpisode = {
+      update: async ({ data }) => {
+        updatedData = data;
+        return data;
+      },
+    };
+
+    const sentDocs = [];
+    const res = await postPendingEpisodesToDiscussion(
+      8,
+      {
+        sendDocument: async (chatId, fileId, extra) => {
+          sentDocs.push({ chatId, fileId, extra });
+          return { message_id: 55 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(res.postedCount, 1);
+    assert.equal(sentDocs.length, 1);
+    assert.equal(sentDocs[0].chatId, '-1005947069889');
+    assert.equal(sentDocs[0].fileId, 'FILE_ID_81');
+    assert.equal(sentDocs[0].extra.reply_to_message_id, 44);
+    assert.equal(updatedData.storageMessageId, 55);
+  });
+
+  it('posts EP comments to multiple channels of the same role and skips BANNED channels', async () => {
+    prisma.channel = {
+      findMany: async () => [{ channelId: '-100111' }], // BANNED VIP #1
+    };
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 22,
+        videoTitle: 'Multi Channel Video',
+        sentPosts: [
+          {
+            chatId: '-100111',
+            messageId: 10,
+            role: 'VIP',
+            discussionChatId: '-1001119',
+            discussionMessageId: 11,
+          },
+          {
+            chatId: '-100222',
+            messageId: 20,
+            role: 'VIP',
+            discussionChatId: '-1002229',
+            discussionMessageId: 21,
+          },
+          {
+            chatId: '-100333',
+            messageId: 30,
+            role: 'VIP',
+            discussionChatId: '-1003339',
+            discussionMessageId: 31,
+          },
+        ],
+        episodes: [
+          {
+            id: 91,
+            episodeNumber: 1,
+            title: 'ភាគ 1',
+            storageChannelId: '-1005947069889',
+            storageMessageId: 101,
+            postedComments: [],
+          },
+        ],
+      }),
+    };
+    prisma.videoEpisode = { update: async (args) => args };
+
+    const postedChats = [];
+    const res = await postPendingEpisodesToDiscussion(
+      22,
+      {
+        copyMessage: async (chatId) => {
+          postedChats.push(chatId);
+          return { message_id: 500 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(res.postedCount, 2);
+    assert.deepEqual(postedChats, ['-1002229', '-1003339']);
+  });
 });

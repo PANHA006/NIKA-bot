@@ -171,13 +171,10 @@ describe('Admin API authentication integration tests', () => {
       { method: 'GET', path: '/api/stats' },
       { method: 'GET', path: '/api/users' },
       { method: 'GET', path: '/api/thumbnails' },
-      { method: 'GET', path: '/api/broadcast/logs' },
       { method: 'GET', path: '/api/payment/list' },
       { method: 'GET', path: '/api/auth/me' },
-      { method: 'POST', path: '/api/broadcast/send', body: {} },
       { method: 'POST', path: '/api/thumbnails', body: {} },
       { method: 'POST', path: '/api/payment/check', body: {} },
-      { method: 'POST', path: '/api/payment/channel/migrate', body: {} },
     ];
 
     // Without token -> all return 401
@@ -200,10 +197,8 @@ describe('Admin API authentication integration tests', () => {
 
     // With valid token -> POST validation endpoints pass auth and reach route validation (400)
     const validatedPosts = [
-      '/api/broadcast/send',
       '/api/thumbnails',
       '/api/payment/check',
-      '/api/payment/channel/migrate',
     ];
     for (const path of validatedPosts) {
       const res = await fetch(`${baseUrl}${path}`, {

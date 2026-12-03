@@ -1,12 +1,16 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { apiFetch, parseSafeJson } from '../api.js';
+import PaginationBar from './PaginationBar.jsx';
 
 export default function ChannelsPage({
   channels,
   summary,
+  pagination,
   searchInput,
   onSearchChange,
   statusFilter,
   onStatusFilterChange,
+  onPageChange,
   onAddChannel,
   onEditChannel,
   onCheckChannel,
@@ -14,8 +18,68 @@ export default function ChannelsPage({
   onDeleteChannel,
   onOpenRecovery,
 }) {
+  const [syncJobs, setSyncJobs] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchSyncStatus = async () => {
+      try {
+        const res = await apiFetch('/api/channels/sync-status');
+        const data = await parseSafeJson(res);
+        if (active && res.ok && data?.success) {
+          setSyncJobs(Array.isArray(data.data) ? data.data : []);
+        }
+      } catch {
+        // ignore polling error
+      }
+    };
+    fetchSyncStatus();
+    const timer = setInterval(fetchSyncStatus, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const activeSyncJobs = syncJobs.filter(
+    (j) => j.status === 'RUNNING' || (j.totalVideos > 0 && Date.now() - new Date(j.updatedAt).getTime() < 30000)
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {activeSyncJobs.map((job) => {
+        const pct = job.totalVideos > 0 ? Math.min(100, Math.round((job.processedVideos / job.totalVideos) * 100)) : 100;
+        return (
+          <div
+            key={job.channelId}
+            className="mat-card"
+            style={{
+              padding: '14px 18px',
+              borderLeft: `4px solid ${job.status === 'RUNNING' ? '#ea580c' : '#10b981'}`,
+              backgroundColor: job.status === 'RUNNING' ? '#fff7ed' : '#ecfdf5',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', fontSize: '13px', fontWeight: 600 }}>
+              <span>
+                {job.status === 'RUNNING' ? '⏳ កំពុង Restore / Sync វីដេអូ' : '✅ បាន Restore / Sync រួចរាល់'} → {job.role} ({job.channelId})
+              </span>
+              <span>
+                {job.processedVideos}/{job.totalVideos} Videos ({job.postedEpisodes || 0} EPs) • {pct}%
+              </span>
+            </div>
+            <div style={{ height: '7px', borderRadius: '999px', backgroundColor: '#e2e8f0', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: `${pct}%`,
+                  height: '100%',
+                  backgroundColor: job.status === 'RUNNING' ? '#ea580c' : '#10b981',
+                  transition: 'width 0.3s ease',
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
       {/* Summary Cards (3 cards: Total, Live, Banned) */}
       <section className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', marginBottom: 0 }}>
         <div className="mat-card">
@@ -51,7 +115,7 @@ export default function ChannelsPage({
         <div className="mat-table-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h2>📡 បញ្ជី Telegram Channels ក្នុងប្រព័ន្ធ</h2>
-            <span className="mat-chip mat-chip-primary">{channels.length} Channels</span>
+            <span className="mat-chip mat-chip-primary">{pagination?.total ?? channels.length} Channels</span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
@@ -205,6 +269,7 @@ export default function ChannelsPage({
             )}
           </tbody>
         </table>
+        <PaginationBar pagination={pagination} onPageChange={onPageChange} />
       </section>
     </div>
   );

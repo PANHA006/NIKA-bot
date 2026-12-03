@@ -39,17 +39,10 @@ export const createStartHandler = ({
     }
 
     const greetingBadge = isNew ? '🎉 សមាជិកថ្មី' : '👋 សូមស្វាគមន៍មកវិញ';
+    const greetingHeader = `👋 <b>សួស្ដី ${safeName}!</b> ${greetingBadge} មកកាន់ <b>NIKA VIP Bot</b> 🚀\n\n`;
+    const videoContentLine = `🎬 <b>មាតិកា:</b> មានវីដេអូ និងរឿងភាគថ្មីៗជាច្រើននៅក្នុង Channel របស់យើង!\n`;
 
-    // ១. សារស្វាគមន៍ខ្លី + បង្ហាញ Bottom Reply Keyboard
-    await ctx.reply(
-      `👋 <b>សួស្ដី ${safeName}!</b> ${greetingBadge} មកកាន់ <b>NIKA VIP Bot</b> 🚀`,
-      {
-        parse_mode: 'HTML',
-        ...mainMenuKeyboard,
-      }
-    );
-
-    // ២. កាតព័ត៌មានស្ថានភាព VIP ឬកញ្ចប់សេវាកម្ម
+    // កាតព័ត៌មានស្ថានភាព VIP ឬកញ្ចប់សេវាកម្ម (រួមបញ្ចូលក្នុងសារតែ ១)
     if (subStatus.hasAccess) {
       const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A';
       const membershipBlock = subStatus.planType === 'LIFETIME'
@@ -57,9 +50,11 @@ export const createStartHandler = ({
         : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
 
       const vipMessage =
+        greetingHeader +
         `💎 <b>ស្ថានភាពសមាជិកភាព VIP របស់អ្នក! 🎁</b>\n\n` +
         `<blockquote>` +
         membershipBlock +
+        videoContentLine +
         `⚡ <b>សិទ្ធិចូល Channel:</b> ✅ សកម្ម (Active Member)\n` +
         `🛡️ <b>ការការពារ:</b> អាចទាញយក Link ថ្មីបានជានិច្ចពេល Channel ខូច` +
         `</blockquote>\n\n` +
@@ -68,10 +63,7 @@ export const createStartHandler = ({
       const vipKeyboard = Markup.inlineKeyboard([
         [Markup.button.callback('📢 ចូល VIP Channel របស់ខ្ញុំ', 'btn_my_channel')],
         getFreeChannelButtonsRow(freeLinks),
-        [
-          Markup.button.callback('ℹ️ ពិនិត្យថ្ងៃផុតកំណត់', 'btn_check_sub'),
-          Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin'),
-        ],
+        [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
       ]);
 
       await ctx.reply(vipMessage, {
@@ -80,10 +72,12 @@ export const createStartHandler = ({
       });
     } else {
       const plansMessage =
+        greetingHeader +
         `💎 <b>NIKA VIP Private Channel</b>\n\n` +
         `<blockquote>` +
         `🌟 <b>VIP Monthly:</b> $1.00 / ៣០ ថ្ងៃ (ស្វ័យប្រវត្តិ)\n` +
         `👑 <b>VIP Lifetime:</b> $5.00 / មួយជីវិត (ចំណេញបំផុត)\n` +
+        videoContentLine +
         `⚡ <b>សេវាកម្ម:</b> ទទួល Invite Link ភ្លាមៗ និងធានាសុវត្ថិភាព Channel` +
         `</blockquote>\n\n` +
         `👉 <b>ជ្រើសរើសកញ្ចប់ខាងក្រោម ឬសាកល្បង Channel ឥតគិតថ្លៃ៖</b>`;
