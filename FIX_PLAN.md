@@ -1,0 +1,330 @@
+# ផែនការកែ — Telegram Bot NIKA
+
+> ផ្អែកលើ `PROJECT_ANALYSIS.md` (ស្កេន ៣ ធ្នូ ២០២៦) · Branch ចាប់ផ្ដើម៖ `master` · Node 22 · PostgreSQL 16
+
+---
+
+## ០. គោលការណ៍អនុវត្ត
+
+1. **មួយ commit = មួយបញ្ហា** — ងាយ revert ពេលមានបញ្ហា។
+2. **មិនប្តូរ behavior ជាសាធារណៈ** — API contract ត្រូវដូចដើម (លើកលែងការលាក់ `error.message` ក្នុង production)។
+3. **Test ត្រូវឆ្លងមុន និងក្រោយ** រាល់ជំហាន។
+4. **Fail-safe** — ការកំណត់ខុសត្រូវបដិសេធការចាប់ផ្ដើម ជាជាងដំណើរការដោយសម្ងាត់។
+5. **មិនរួមបញ្ចូលការងារ WIP** (ban/free-trial) ចូល commit កែនេះទេ — commit ដាច់មុន។
+
+---
+
+## ជំហានទី ០ — ត្រៀម (២០ នាទី)
+
+| # | ការងារ | Command |
+|---|---|---|
+| 0.1 | កត់ត្រា baseline | `cd backend && NODE_ENV=test npm test` → ១៧៨ ឆ្លង / ២ ធ្លាក់ (flaky) |
+| 0.2 | Commit ការងារ WIP ជា ២ commit | `git add backend/src/middlewares/bannedUser.js ...` → `feat(users): ban middleware` និង `feat(payment): free trial` |
+| 0.3 | បង្កើត branch | `git checkout -b fix/production-hardening` |
+| 0.4 | បន្ថែម `POSTGRES_PASSWORD` ក្នុង `.env` (តម្លៃដូចបច្ចុប្បន្ន `postgrespassword` ដើម្បីកុំឱ្យ volume ចាស់បែក) | កែ `.env` |
+
+> ⚠️ **សំខាន់៖** បើ volume `postgres_data` មានស្រាប់ ការប្តូរ `POSTGRES_PASSWORD` **មិន** ប្តូរ password ពិតក្នុង DB ទេ។ ត្រូវរត់៖
+> ```bash
+> docker compose exec postgres psql -U postgres -c "ALTER USER postgres WITH PASSWORD 'newpass';"
+> ```
+> រួចទើបកែ `.env`។
+
+---
+
+## ជំហានទី ១ — P0 (កែមុន Deploy) ~៤ ម៉ោង
+
+### 1.1 ដក Secret ចេញពី `docker-compose.yml`
+
+**បញ្ហា៖** `POSTGRES_PASSWORD: postgrespassword` និង `DATABASE_URL` សរសេរត្រង់ (lines 8–10, 33)។
+
+**កែ៖**
+```yaml
+  postgres:
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ត្រូវកំណត់ក្នុង .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nika_vip_bot_db}
+```
+```yaml
+  backend:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nika_vip_bot_db}?schema=public
+```
+
+**ផ្ទៀងផ្ទាត់៖** `docker compose config` (ត្រូវបរាជ័យបើគ្មាន `POSTGRES_PASSWORD` — នេះជាការត្រឹមត្រូវ) រួច `docker compose config | grep DATABASE_URL` ត្រូវបង្ហាញតម្លៃពី `.env`។
+
+**DoD៖** គ្មាន password ក្នុង git diff ទៀតទេ។
+
+---
+
+### 1.2 បន្ថែម `trust proxy` (កំហុស Rate Limit ធ្ងន់ធ្ងរ)
+
+**បញ្ហា៖** `backend/src/api/server.js` គ្មាន `app.set('trust proxy')`។ នៅក្រោយ ALB/Nginx គ្រប់ request មាន IP តែមួយ → rate limit រាប់រួម → user ពិតជួប 429។
+
+**កែ** (បន្ថែមបន្ទាប់ពី `const app = express();` ប្រហែល line 95)៖
+```js
+// នៅក្រោយ Reverse Proxy (ALB/Nginx) ត្រូវអាន IP ពិតពី X-Forwarded-For
+const trustProxy = process.env.TRUST_PROXY;
+if (trustProxy) {
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+}
+```
+បន្ថែមក្នុង `.env.example` និង compose៖
+```
+TRUST_PROXY=1
+```
+(ក្នុង local dev ទុកទទេ — មិនអាន header ក្លែងក្លាយ)
+
+**ផ្ទៀងផ្ទាត់៖** បន្ថែម test ក្នុង `tests/httpHardening.test.js`៖ ផ្ញើ request ពី `X-Forwarded-For: 1.2.3.4` ពីរ IP ខុសគ្នា ត្រូវមាន counter ដាច់គ្នា (មិនរាប់រួម)។
+
+**DoD៖** test ថ្មីឆ្លង; `req.ip` ក្នុង log បង្ហាញ IP អ្នកប្រើ។
+
+---
+
+### 1.3 បំពេញ Env ដែលខ្វះក្នុង Compose
+
+**បញ្ហា៖** អថេរទាំងនេះមានក្នុង `.env.example` និងកូដ ប៉ុន្តែ compose មិន pass ចូល container → ប្រើ default ស្ងាត់ៗ។
+
+| Env | Default បច្ចុប្បន្ន | ផលប៉ះពាល់បើខ្វះ |
+|---|---|---|
+| `S3_*` (៦) | ទទេ | Thumbnail ក្លាយជា Base64 ក្នុង DB → DB ឡើងធំ |
+| `LOG_LEVEL` | `info` | មិនអាចបញ្ចុះ/លើក log ក្នុង production |
+| `PAYMENT_FAILED_RETENTION_DAYS` | `90` | មិនអាចកំណត់រយៈពេលរក្សាសវនកម្ម |
+| `SUBSCRIPTION_REMINDER_DAYS` | `3` | មិនអាចកំណត់ចំនួនថ្ងៃរំលឹក |
+| `AUTO_DELETE_SERVICE_MESSAGES` | `true` | មិនអាចបិទ moderation |
+| `FREE_AD_FOOTER_ENABLED` / `_TEXT` / `_URL` | `true` | មិនអាចបិទ footer ពាណិជ្ជកម្ម |
+| `PAYMENT_QR_COOLDOWN_MS` | `30000` | មិនអាចកែ cooldown QR |
+
+**កែ៖** បន្ថែមក្នុង block `environment:` របស់ `backend` (បន្ទាប់ពី line 44)៖
+```yaml
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      PAYMENT_FAILED_RETENTION_DAYS: ${PAYMENT_FAILED_RETENTION_DAYS:-90}
+      PAYMENT_QR_COOLDOWN_MS: ${PAYMENT_QR_COOLDOWN_MS:-30000}
+      SUBSCRIPTION_REMINDER_DAYS: ${SUBSCRIPTION_REMINDER_DAYS:-3}
+      AUTO_DELETE_SERVICE_MESSAGES: ${AUTO_DELETE_SERVICE_MESSAGES:-true}
+      FREE_AD_FOOTER_ENABLED: ${FREE_AD_FOOTER_ENABLED:-true}
+      FREE_AD_FOOTER_TEXT: ${FREE_AD_FOOTER_TEXT:-}
+      FREE_AD_FOOTER_URL: ${FREE_AD_FOOTER_URL:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
+```
+
+**ចំណាំ៖** `NODE_ENV` **មិនចាំបាច់** — `backend/Dockerfile` line 20 កំណត់ `ENV NODE_ENV=production` ស្រាប់។
+
+**DoD៖** `docker compose config` បង្ហាញគ្រប់អថេរ; `docker compose exec backend env | grep S3_` មានតម្លៃ។
+
+---
+
+### 1.4 លាក់ `error.message` ក្នុង API Response
+
+**បញ្ហា៖** catch block ក្នុង route ផ្ញើ `error.message` ត្រង់ៗ — **២៦ កន្លែង**៖
+
+| ឯកសារ | ចំនួន |
+|---|---|
+| `routes/thumbnails.js` | ១០ |
+| `routes/channels.js` | ៧ |
+| `routes/users.js` | ៥ |
+| `routes/payment.js` | ៣ |
+| `routes/stats.js` | ១ |
+
+ពួកនេះឆ្លងកាត់ central error handler ក្នុង `server.js` (ដែល mask ក្នុង production) → លេចឈ្មោះ table/query/path។
+
+**កែ — ជំហាន ១៖** បង្កើត `backend/src/utils/httpError.js`
+```js
+/**
+ * ឆ្លើយតបកំហុស API ដោយមិនលាក់ព័ត៌មានខាងក្នុងក្នុង production។
+ */
+export const sendServerError = (req, res, error, fallbackMessage = 'មានបញ្ហាខាងក្នុង system') => {
+  const status = Number(error?.status || error?.statusCode) || 500;
+  if (req?.log) req.log.error({ err: error }, 'API route error');
+  else console.error('❌ API route error:', error?.message);
+
+  const isProd = process.env.NODE_ENV === 'production';
+  res.status(status).json({
+    success: false,
+    error: isProd ? fallbackMessage : error?.message || fallbackMessage,
+    requestId: req?.id,
+  });
+};
+```
+
+**ជំហាន ២៖** ជំនួសគ្រប់ `catch (error) { ... res.status(500).json({ success:false, message: error.message }) }` ដោយ៖
+```js
+  } catch (error) {
+    return sendServerError(req, res, error);
+  }
+```
+
+**ជំហាន ៣៖** បន្ថែម test `tests/errorMasking.test.js`៖
+- `NODE_ENV=production` → response មិនមានពាក្យ `prisma`/`ECONNREFUSED`/path ខាងក្នុង
+- `NODE_ENV=test` → នៅតែបង្ហាញ message (ងាយ debug)
+- response មាន `requestId` ត្រូវនឹង header `x-request-id`
+
+**DoD៖** `grep -rn "error.message" backend/src/api/routes/` → ០ លទ្ធផល (លើកលែង log); test ថ្មីឆ្លង។
+
+---
+
+### ✅ Gate ចេញពី P0
+
+```bash
+cd backend && NODE_ENV=test npm test        # ≥ ១៧៨ ឆ្លង (២ flaky ត្រូវកែនៅ P1)
+cd ../frontend-admin-dashboard && npm run build
+cd .. && docker compose config > /dev/null  # ត្រូវឆ្លង
+```
+
+---
+
+## ជំហានទី ២ — P1 (ស្ថេរភាព និងដំណើរការ) ~១ ថ្ងៃ
+
+### 2.1 ដោះ Test Flaky (សំខាន់បំផុតក្នុងដំណាក់កាលនេះ)
+
+**បញ្ហា៖** `npm test` ធ្លាក់ ២ ប៉ុន្តែខុសគ្នារាល់ដង (`webhookSecurity`, `episodeService`)។
+
+**កែ — ជំហាន ១៖** `backend/package.json`
+```json
+"test": "node --test --test-concurrency=1"
+```
+**ជំហាន ២៖** ក្នុង `tests/episodeService.test.js` និង `tests/channelSync.test.js` បន្ថែម reset ក្នុង `beforeEach`៖
+```js
+import { clearChannelCaches } from '../src/services/channelService.js';
+beforeEach(() => clearChannelCaches());
+```
+**ជំហាន ៣៖** រត់ ៥ ដងជាប់គ្នា៖ `for i in 1 2 3 4 5; do npm test; done` — ត្រូវឆ្លងទាំង ៥។
+
+**DoD៖** គ្មាន failure ក្នុង ៥ រត់ជាប់គ្នា។
+
+---
+
+### 2.2 CI/CD (GitHub Actions)
+
+បង្កើត `.github/workflows/ci.yml`៖
+```yaml
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend-admin-dashboard/package-lock.json
+      - name: Backend install + generate
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+      - name: Backend tests
+        working-directory: backend
+        env:
+          NODE_ENV: test
+        run: npm test
+      - name: Frontend install + build
+        working-directory: frontend-admin-dashboard
+        run: |
+          npm ci
+          npm run build
+```
+> គ្មាន Postgres service ចាំបាច់ — `tests/integration.test.js` stub Prisma នៅ boundary (បានផ្ទៀងផ្ទាត់)។
+
+**DoD៖** PR ដំបូងបង្ហាញ check ខៀវ។
+
+---
+
+### 2.3 Frontend Test Script
+
+**បញ្ហា៖** `tests/dashboardHelpers.test.js` មាន តែ `package.json` គ្មាន `test` → មិនដែលរត់។
+
+**កែ៖** `frontend-admin-dashboard/package.json`
+```json
+"test": "node --test tests/"
+```
+
+**DoD៖** `npm test` ក្នុង frontend ឆ្លង ១៣ tests។
+
+---
+
+### 2.4 Lint អប្បបរមា
+
+- បន្ថែម `eslint` + `eslint.config.js` (flat config) ជាមួយ rule សំខាន់៖ `no-unused-vars`, `no-undef`, `no-console` (warn)
+- បន្ថែម script `"lint": "eslint src"` ទាំង backend និង frontend
+- **មិន** ត្រូវកែកូដទាំងអស់ភ្លាម — ដាក់ `no-console` ជា `warn` សិន
+
+**DoD៖** `npm run lint` មិនមាន error (warning អនុញ្ញាត)។
+
+---
+
+## ជំហានទី ៣ — P2 (គុណភាពរយៈពេលវែង) ~៣ ថ្ងៃ
+
+| # | ការងារ | ហេតុផល |
+|---|---|---|
+| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) → `channelRegistry.js`, `videoPosting.js`, `channelRecovery.js` | ឯកសារធំបំផុត ហានិភ័យខ្ពស់ពេលកែ |
+| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) → `VideoForm`, `VideoTable`, `VideoPreview` | ដូចគ្នា |
+| 3.3 | ប្តូរ status/role/planType ទៅ Prisma `enum` | ការពារ typo ដែល DB មិន catch |
+| 3.4 | HMAC signature លើ webhook body (ប្រើ `req.rawBody` ដែលចាប់រួច) | ការពារ replay និង spoof |
+| 3.5 | ជំនួស `console.log` ៣២ កន្លែង ដោយ `pino` logger រួម | log មានរចនាសម្ព័ន្ធ និង level |
+| 3.6 | Admin auth៖ បន្ថែម token revoke + ផ្លាស់ token ពី `localStorage` ទៅ httpOnly cookie | កាត់បន្ថយហានិភ័យ XSS |
+| 3.7 | Healthcheck សម្រាប់ backend/frontend ក្នុង compose | restart ដឹងស្ថានភាពពិត |
+| 3.8 | Backup script សម្រាប់ Postgres (`pg_dump` ប្រចាំថ្ងៃទៅ S3) | គ្មានផែនការ recovery បច្ចុប្បន្ន |
+
+---
+
+## លំដាប់ Commit ណែនាំ
+
+```
+1. chore(env): commit WIP ban + free-trial (២ commits ដាច់គ្នា)
+2. fix(compose): read DB credentials from env                [P0-1.1]
+3. fix(api): honor X-Forwarded-For behind reverse proxy      [P0-1.2]
+4. fix(compose): pass all documented env vars to backend     [P0-1.3]
+5. fix(api): mask internal error messages in production      [P0-1.4]
+6. test: stabilize suite (concurrency=1 + cache reset)       [P1-2.1]
+7. ci: add GitHub Actions workflow                           [P1-2.2]
+8. chore(frontend): add test script                          [P1-2.3]
+9. chore: add eslint config                                  [P1-2.4]
+10. refactor: split channelService / ThumbnailsTab           [P2]
+```
+
+---
+
+## ហានិភ័យ និងការរមៀលត្រឡប់
+
+| ហានិភ័យ | ការកាត់បន្ថយ | Rollback |
+|---|---|---|
+| ប្តូរ `POSTGRES_PASSWORD` ធ្វើឱ្យ backend ភ្ជាប់ DB មិនបាន | `ALTER USER` មុន រួច restart | ត្រឡប់ `.env` ចាស់ + `docker compose up -d` |
+| `trust proxy` ខុស → rate limit អាចរំលង | កំណត់ជា number (`1`) មិនមែន `true` | លុប env `TRUST_PROXY` |
+| ការលាក់ error ធ្វើឱ្យ debug ពិបាក | បង្ហាញពេញលេញពេល `NODE_ENV !== production`; log នៅមាន `requestId` | revert commit |
+| ការបំបែកឯកសារធំបំផ្លាញ import | ធ្វើមួយ module ម្តងៗ + test ក្រោយរាល់ជំហាន | revert commit តែមួយ |
+
+---
+
+## តារាងត្រួតពិនិត្យបញ្ចប់ (Definition of Done)
+
+- [ ] គ្មាន secret ក្នុង `docker-compose.yml`
+- [ ] `docker compose config` ឆ្លង និងបង្ហាញគ្រប់ env
+- [ ] `trust proxy` ដំណើរការ និងមាន test
+- [ ] `grep "error.message" backend/src/api/routes/` → ០
+- [ ] `npm test` ឆ្លង ៥ ដងជាប់គ្នា
+- [ ] Frontend `npm test` និង `npm run build` ឆ្លង
+- [ ] GitHub Actions ខៀវលើ PR
+- [ ] `PROJECT_ANALYSIS.md` និង `FIX_PLAN.md` ត្រូវបានធ្វើបច្ចុប្បន្នភាព
+
+---
+
+## ពេលវេលាប៉ាន់ស្មាន
+
+| ដំណាក់កាល | ពេលវេលា |
+|---|---|
+| ជំហាន ០ — ត្រៀម | ២០ នាទី |
+| ជំហាន ១ — P0 | ៣–៤ ម៉ោង |
+| ជំហាន ២ — P1 | ១ ថ្ងៃ |
+| ជំហាន ៣ — P2 | ២–៣ ថ្ងៃ |
+| **សរុបដល់ Production-ready (P0+P1)** | **~១.៥ ថ្ងៃ** |
