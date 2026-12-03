@@ -6,7 +6,11 @@
 
 ## ស្ថានភាពអនុវត្ត (ធ្វើបច្ចុប្បន្នភាព ៣ ធ្នូ ២០២៦)
 
-Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង P2 ៥/៨ បានបញ្ចប់។
+Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង **P2 ៦.៥/៨** បានបញ្ចប់។
+
+បានបញ្ចប់ក្នុង P2៖ 3.3 (enums), 3.4 (HMAC webhook), 3.5 (pino logger), 3.6 backend+frontend (httpOnly cookie), 3.7 (healthchecks), 3.8 + 3.8b (backup) និង **ពាក់កណ្ដាលនៃ 3.1** (ដក shared state ចេញជា `channelState.js`)។
+នៅសល់៖ ការបំបែក `channelService.js` បន្ថែមទៀត និង 3.2 (`ThumbnailsTab.jsx`)។
+
 | Commit    | ការងារ                                                   | ស្ថានភាព |
 | --------- | -------------------------------------------------------- | -------- |
 | `8af12da` | feat: ban middleware + 1-day free trial (ការងារ WIP ដើម) | ✅        |
@@ -31,28 +35,42 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 | `26391b0` | fix(bot): launch មិន await + health រាយការណ៍ bot ត្រឹមត្រូវ | ✅        |
 | `212bfc1` | feat(auth): httpOnly cookie + logout endpoint (backend)   | ✅        |
 | `8430725` | feat(auth): dashboard ប្រើ httpOnly cookie (frontend)      | ✅        |
-| `0b4a1c9` | fix(auth): កុំដាក់ `Secure` លើ HTTP (dev login ដំណើរការ)   | ✅        |
+| `eded5d1` | fix(auth): កុំដាក់ `Secure` លើ HTTP (dev login ដំណើរការ)   | ✅        |
+| `797a67b` | feat(logging): ជំនួស `console.*` ៩០ កន្លែង ដោយ pino logger   | ✅        |
+| `13235c1` | refactor(channels): ដក shared channel state ទៅ `channelState`  | ✅        |
 
-**លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ)៖**
+**លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ — ៣ ធ្នូ ២០២៦)៖**
 
-- Backend tests៖ **១៨៧ ឆ្លង / ០ ធ្លាក់** — រត់ ៥ ដងជាប់គ្នា ឆ្លងទាំង ៥ (ចាប់ពី ១៧៨ ឆ្លង ២ ធ្លាក់)
-- Frontend tests៖ **១៣ ឆ្លង / ០ ធ្លាក់** (មុននេះ test មិនដែលរត់ទាល់តែសោះ)
-- Lint៖ backend និង frontend **០ error / ០ warning**
-- Frontend build៖ ជោគជ័យ (314 KB / 88 KB gzip)
-- `docker compose config`៖ ជោគជ័យ, env ទាំងអស់ resolve បាន
-- Backup៖ សាកល្បងពិតលើ DB អភិវឌ្ឍន៍ → `backups/nika_vip_bot_db-*.sql.gz` (352 KB, ២៤ tables)
-- Backup service៖ container `nika_backup` ដំណើរការ, dump ដំបូងចូល volume `backups_data` (352 KB)
-- Migration enums៖ សាកល្បងលើ DB ច្បាប់ចម្លងជាមុន (drift = 0) រួចអនុវត្តលើ DB ពិត; `prisma migrate status` = "up to date"; ទិន្នន័យគង់វង្ស (៣ users / ៥ channels / ២ payments / ២ videos)
-- `grep error.message backend/src/api/routes/`៖ **០**
-- Working tree៖ ស្អាត
+- Backend tests៖ **១៩៥ ឆ្លង / ០ ធ្លាក់** (៣៨ suites) — កើនពី ១៨៧ បន្ទាប់ពីបន្ថែម test cookie/HTTP
+- Frontend tests៖ **១៣ ឆ្លង / ០ ធ្លាក់**
+- Lint៖ backend (`eslint src tests`) និង frontend — **០ error / ០ warning**
+- `grep -rn "console\.\(log\|error\|warn\|info\|debug\)" backend/src` → **០** (ពី ១០៦)
+- Live stack៖ `nika_backend (healthy)`, `nika_frontend_dashboard (healthy)`, `nika_postgres (healthy)`, `nika_backup (up)`
+- `/api/health` តាម nginx :3100 → `{"status":"ok","database":"ok","bot":"ok: @nika_plus_bot","jobQueue":"ok (2 workers)"}`
+- Cookie E2E៖ login http → គ្មាន `Secure`, `/me` 200; `COOKIE_SECURE=true` → មាន `Secure`; logout → cookie ត្រូវលុប
+- `GET /api/channels` តាម API ពិត → ជោគជ័យ (បញ្ជាក់ថា state loading ក្រោយ refactor នៅដំណើរការ)
+- Migration enums៖ សាកល្បងលើ DB ច្បាប់ចម្លងជាមុន (drift = 0) រួចអនុវត្តលើ DB ពិត; `prisma migrate status` = "up to date"; ទិន្នន័យគង់វង្ស
+- Backup៖ `backups/nika_vip_bot_db-*.sql.gz` (352 KB, ២៤ tables) ចូល volume `backups_data`
+- `grep error.message backend/src/api/routes/` → **០**
+- Working tree៖ ស្អាត (លើកលែង `FIX_PLAN.md` ដែលកំពុងកែ)
 
-### P2 ដែលនៅសល់ (៣ ចំណុច)
+### P2 ដែលនៅសល់ (២ ចំណុច)
 
 | # | ការងារ | ហានិភ័យ | ហេតុផលដែលមិនទាន់ធ្វើ |
 | --- | --- | --- | --- |
-| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (៥ variables + ៣ caches, ~៤០ reference ត្រង់ៗ) — ត្រូវដក state ចេញជា module មុន |
-| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) | 🟡 មធ្យម | ត្រូវការការផ្ទៀងផ្ទាត់ដោយភ្នែក (UI) — គ្មាន E2E test |
-| 3.5 | ប្តូរ `console.*` ១០៦ កន្លែង ក្នុង ២២ ឯកសារ ទៅ pino | 🟡 មធ្យម | សារខ្មែរដែលអ្នកមើលក្នុង `docker logs` នឹងក្លាយជា JSON — គួរសម្រេចរឿង log shipping មុន |
+| 3.1 | បំបែក `channelService.js` (១,៣២៨ LOC) បន្ថែម → `videoPosting.js`, `channelRecovery.js` | 🟡 មធ្យម | ជំហានទី ១ បានរួចហើយ (state ដាក់ក្នុង `channelState.js`) — ការបំបែកបន្តទាមទារការផ្លាស់ function ជាក្រុម ព្រោះ `videoPosting` ពឹងលើ getters ជាច្រើន |
+| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) → `VideoForm`, `VideoTable`, `VideoPreview` | 🟡 មធ្យម | ត្រូវការការផ្ទៀងផ្ទាត់ដោយភ្នែក (UI) — គ្មាន E2E test |
+
+### ✅ 3.1 ជំហានទី ១ — ដក Shared State (បានបញ្ចប់)
+
+`channelService.js` ធ្លាប់កាន់ state ក្នុង module (៥ channel ids + ៣ caches + negative cache) ដែលធ្វើឱ្យមិនអាចបំបែកឯកសារបាន។ បានដកទៅ **`backend/src/services/channelState.js`** (១៣៨ LOC)៖
+
+- អថេរ៖ `vip`, `service`, `free`, `storage`, `backup` channel ids
+- Cache៖ `publicInviteLinkCache`, `channelDiscussionCache`, `chatLookupFailureCache` (negative cache ៥ នាទី)
+- Getters/setters ទាំងអស់ + `clearChannelCaches()`
+
+`channelService.js` **import និង re-export** អ្វីៗទាំងអស់ពី `channelState.js` — ដូច្នេះ importer ចាស់ (routes, handlers, tests) មិនត្រូវប្តូរ។ **ការបំបែកបន្ថែមត្រូវរក្សាគំរូ re-export នេះ** ដើម្បីកុំបំបែក import។
+
 
 **ចំណាំលើ 3.3 (enums)៖** បម្លែងតែ ៥ វាលដែលមានឥទ្ធិពលលើលុយ និងការចូលដំណើរការ (`PlanType`, `SubscriptionStatus`, `PaymentStatus`, `ChannelRole`, `ChannelStatus`)។ ចាកចេញជា String ដោយចេតនា៖ `UserState.currentState` (អាចទទួល state ពី parameter), `sendAs`, `mediaType`, `targetGroup` (មិនមាន literal កំណត់ច្បាស់)។
 
@@ -67,7 +85,7 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 
 **រកឃើញពេលផ្ទៀងផ្ទាត់ 3.6-frontend (E2E តាម nginx :3100)៖** cookie ដំបូងមានទង់ `Secure` ព្រោះ `isCookieSecure()` មើលតែ `NODE_ENV=production` — ប៉ុន្តែ dev ចូលតាម `http://localhost:3100` ដូច្នេះ browser **មិនផ្ញើ cookie មកវិញ** → login នឹងបរាជ័យស្ងាត់ៗ (test មិនចាប់បាន ព្រោះ test ផ្ញើ cookie ដោយដៃ)។ កែ៖ `isCookieSecure(req)` មើល `req.secure` (គោរព `trust proxy`) លើកលែងតែ `COOKIE_SECURE` បង្ខំ។ ផ្ទៀងផ្ទាត់ពិត៖ `http` → គ្មាន `Secure` (login ចេញ 200, `/me` ២០០), `COOKIE_SECURE=true` → មាន `Secure`។
 
-**អនុសាសន៍លំដាប់បន្ត៖** 3.1 → 3.2 → 3.5។
+**អនុសាសន៍លំដាប់បន្ត៖** 3.1 (ជំហាន ២ — `videoPosting`/`channelRecovery`) → 3.2 (`ThumbnailsTab`)
 
 **មូលហេតុពិតនៃ test flaky៖** test `episodeService` អាន DB ពិត ហើយ channel `-1005697585622` មាន status `BANNED` ក្នុង DB ម៉ាស៊ីនអភិវឌ្ឍន៍ → thread ត្រូវច្រោះចេញ។ ដោះដោយ stub `prisma.channel` ក្នុង `beforeEach` (មិនមែនបញ្ហា concurrency)។ បន្ថែម `--test-concurrency=1` ជាខែលបន្ទាប់បន្សំ។
 
@@ -77,8 +95,12 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 - ESLint ត្រូវ pin ជា **v9** ព្រោះ `eslint-plugin-react` មិនទាន់គាំទ្រ v10។
 - ការលុប `import React` ចេញពី component ១២ ឯកសារ មិនប៉ះពាល់ output ទេ (automatic JSX runtime) — build hash ដូចដើម។
 
-**មិនទាន់ធ្វើ (ត្រូវការការអនុញ្ញាត)៖** ជំហាន ៣ (P2)។  
-**មិនទាន់ផ្ទៀងផ្ទាត់៖** restart container (`docker compose up -d --force-recreate backend`) — ត្រូវធ្វើដោយអ្នក ព្រោះវាបញ្ឈប់ Bot ដែលកំពុងដំណើរការ។ CI workflow នឹងដំណើរការតែពេល push ទៅ GitHub ប៉ុណ្ណោះ។
+**មិនទាន់ធ្វើ (ត្រូវការការអនុញ្ញាត)៖** P2 ដែលនៅសល់ ២ ចំណុច (3.1 ជំហាន ២ និង 3.2)។  
+**មិនទាន់ផ្ទៀងផ្ទាត់៖** CI workflow នឹងដំណើរការតែពេល push ទៅ GitHub ប៉ុណ្ណោះ (មិនទាន់មាន remote push ក្នុង branch នេះ)។
+
+**មិនធ្វើក្នុងផែនការនេះ (ហួសវិសាលភាព hardening)៖** origin check លើ `POST /api/auth/logout` — បច្ចុប្បន្នពឹងលើ `SameSite=Strict` + `Content-Type: application/json`។ សាកល្បងពិតបានបញ្ជាក់ថា request ដែលមាន `Origin` បរទេសឆ្លើយ 200 (គ្មានការត្រួតពិនិត្យ origin) — ហានិភ័យទាប ព្រោះ logout មិនបង្ហូរទិន្នន័យ។
+
+**ចំណាំ 3.5 (pino)៖** log ឥឡូវជា JSON លុះត្រាតែ `LOG_PRETTY=true`។ ក្នុង test env level ក្លាយជា `silent` ស្វ័យប្រវត្តិ (`NODE_TEST_CONTEXT`) ដើម្បីកុំឱ្យ suite ពេញដោយ JSON។ Logger មាន proxy ដែលបំពេញ `{key}` ក្នុងសារ ព្រោះ pino មិន interpolate ដោយខ្លួនឯង — ដូច្នេះសារខ្មែរនៅអានបានដូចដើម។
 
 ---
 
@@ -367,32 +389,51 @@ jobs:
 
 ## ជំហានទី ៣ — P2 (គុណភាពរយៈពេលវែង) ~៣ ថ្ងៃ
 
-| #   | ការងារ                                                                                                | ហេតុផល                           |
-| --- | ----------------------------------------------------------------------------------------------------- | -------------------------------- |
-| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) → `channelRegistry.js`, `videoPosting.js`, `channelRecovery.js` | ឯកសារធំបំផុត ហានិភ័យខ្ពស់ពេលកែ   |
-| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) → `VideoForm`, `VideoTable`, `VideoPreview`                       | ដូចគ្នា                          |
-| 3.3 | ប្តូរ status/role/planType ទៅ Prisma `enum`                                                           | ការពារ typo ដែល DB មិន catch     |
-| 3.4 | HMAC signature លើ webhook body (ប្រើ `req.rawBody` ដែលចាប់រួច)                                        | ការពារ replay និង spoof          |
-| 3.5 | ជំនួស `console.log` ៣២ កន្លែង ដោយ `pino` logger រួម                                                   | log មានរចនាសម្ព័ន្ធ និង level    |
-| 3.6 | Admin auth៖ បន្ថែម token revoke + ផ្លាស់ token ពី `localStorage` ទៅ httpOnly cookie                   | កាត់បន្ថយហានិភ័យ XSS             |
-| 3.7 | Healthcheck សម្រាប់ backend/frontend ក្នុង compose                                                    | restart ដឹងស្ថានភាពពិត           |
-| 3.8 | Backup script សម្រាប់ Postgres (`pg_dump` ប្រចាំថ្ងៃទៅ S3)                                            | គ្មានផែនការ recovery បច្ចុប្បន្ន |
+| #   | ការងារ                                                                                                | ហេតុផល                           | ស្ថានភាព |
+| --- | ----------------------------------------------------------------------------------------------------- | -------------------------------- | -------- |
+| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) → `channelState.js`, `videoPosting.js`, `channelRecovery.js` | ឯកសារធំបំផុត ហានិភ័យខ្ពស់ពេលកែ   | 🟡 state បានដក (១៣២៨ LOC នៅសល់) |
+| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) → `VideoForm`, `VideoTable`, `VideoPreview`                       | ដូចគ្នា                          | ⬜ នៅសល់ |
+| 3.3 | ប្តូរ status/role/planType ទៅ Prisma `enum`                                                           | ការពារ typo ដែល DB មិន catch     | ✅ |
+| 3.4 | HMAC signature លើ webhook body (ប្រើ `req.rawBody` ដែលចាប់រួច)                                        | ការពារ replay និង spoof          | ✅ |
+| 3.5 | ជំនួស `console.log` ១០៦ កន្លែង ដោយ `pino` logger រួម                                               | log មានរចនាសម្ព័ន្ធ និង level    | ✅ |
+| 3.6 | Admin auth៖ បន្ថែម token revoke + ផ្លាស់ token ពី `localStorage` ទៅ httpOnly cookie                   | កាត់បន្ថយហានិភ័យ XSS             | ✅ |
+| 3.7 | Healthcheck សម្រាប់ backend/frontend ក្នុង compose                                                    | restart ដឹងស្ថានភាពពិត           | ✅ |
+| 3.8 | Backup script សម្រាប់ Postgres (`pg_dump` ប្រចាំថ្ងៃទៅ S3)                                            | គ្មានផែនការ recovery បច្ចុប្បន្ន | ✅ (+3.8b backup service) |
 
 ---
 
-## លំដាប់ Commit ណែនាំ
+## លំដាប់ Commit ពិត (បានអនុវត្ត)
 
 ```
-1. chore(env): commit WIP ban + free-trial (២ commits ដាច់គ្នា)
-2. fix(compose): read DB credentials from env                [P0-1.1]
-3. fix(api): honor X-Forwarded-For behind reverse proxy      [P0-1.2]
-4. fix(compose): pass all documented env vars to backend     [P0-1.3]
-5. fix(api): mask internal error messages in production      [P0-1.4]
-6. test: stabilize suite (concurrency=1 + cache reset)       [P1-2.1]
-7. ci: add GitHub Actions workflow                           [P1-2.2]
-8. chore(frontend): add test script                          [P1-2.3]
-9. chore: add eslint config                                  [P1-2.4]
-10. refactor: split channelService / ThumbnailsTab           [P2]
+1.  chore(users,payment): WIP ban middleware + 1-day free trial   [8af12da]
+2.  docs: project analysis + remediation plan                    [fb98d2e]
+3.  test: isolate episodeService suite from the real DB          [80edcda]
+4.  fix(compose): read DB credentials from env                   [P0-1.1  d4a0e08]
+5.  fix(api): honor X-Forwarded-For behind reverse proxy         [P0-1.2  b38701c]
+6.  fix(compose): pass all documented env vars to backend        [P0-1.3  55aa58a]
+7.  fix(api): mask internal error messages in production         [P0-1.4  d05fac3]
+8.  test: stabilize suite (concurrency=1 + cache reset)          [P1-2.1  09c0c9d]
+9.  ci: add GitHub Actions workflow                              [P1-2.2  d2112c1]
+10. chore(frontend): add test script                             [P1-2.3  e6f7236]
+11. chore: add eslint config (backend + frontend)                [P1-2.4  fa9989b, c68ccd0]
+12. fix(compose): healthchecks for backend + frontend            [P2-3.7  9e99399]
+13. feat(ops): DB backup script (retention + S3)                 [P2-3.8  6d3af39]
+14. feat(payment): optional HMAC webhook signature               [P2-3.4  15927ec]
+15. feat(ops): scheduled pg_dump backup service                  [P2-3.8b 85aa8b9]
+16. feat(db): enums for critical columns + amount precision      [P2-3.3  7f3836e]
+17. fix(bot): do not await launch + report real bot status       [       26391b0]
+18. feat(auth): httpOnly cookie + logout endpoint (backend)      [P2-3.6  212bfc1]
+19. feat(auth): dashboard uses httpOnly cookie (frontend)        [P2-3.6  8430725]
+20. fix(auth): omit Secure cookie flag on plain HTTP             [        eded5d1]
+21. feat(logging): replace console.* with a shared pino logger   [P2-3.5  797a67b]
+22. refactor(channels): extract shared channel state             [P2-3.1a 13235c1]
+```
+
+**នៅសល់ (មិនទាន់ commit)៖**
+
+```
+23. refactor(channels): split videoPosting / channelRecovery     [P2-3.1b]
+24. refactor(frontend): split ThumbnailsTab into subcomponents   [P2-3.2]
 ```
 
 ---
@@ -405,28 +446,44 @@ jobs:
 | `trust proxy` ខុស → rate limit អាចរំលង                     | កំណត់ជា number (`1`) មិនមែន `true`                               | លុប env `TRUST_PROXY`                       |
 | ការលាក់ error ធ្វើឱ្យ debug ពិបាក                          | បង្ហាញពេញលេញពេល `NODE_ENV !== production`; log នៅមាន `requestId` | revert commit                               |
 | ការបំបែកឯកសារធំបំផ្លាញ import                              | ធ្វើមួយ module ម្តងៗ + test ក្រោយរាល់ជំហាន                       | revert commit តែមួយ                         |
+| Cookie `Secure` លើ HTTP → login បរាជ័យស្ងាត់ៗ             | `isCookieSecure(req)` មើល `req.secure`; `COOKIE_SECURE` បង្ខំបាន   | `COOKIE_SECURE=false` ក្នុង `.env`          |
+| Migration enum បរាជ័យពាក់កណ្ដាល                          | សាកល្បងលើ DB ច្បាប់ចម្លង + `migrate diff` មុន                     | transaction rollback (បានផ្ទៀងផ្ទាត់)       |
+| Log ជា JSON ធ្វើឱ្យអាន `docker logs` ពិបាក                | `LOG_PRETTY=true` សម្រាប់ dev                                       | កំណត់ `LOG_LEVEL` ឬ transport ឡើងវិញ      |
 
 ---
 
 ## តារាងត្រួតពិនិត្យបញ្ចប់ (Definition of Done)
 
-- [ ] គ្មាន secret ក្នុង `docker-compose.yml`
-- [ ] `docker compose config` ឆ្លង និងបង្ហាញគ្រប់ env
-- [ ] `trust proxy` ដំណើរការ និងមាន test
-- [ ] `grep "error.message" backend/src/api/routes/` → ០
-- [ ] `npm test` ឆ្លង ៥ ដងជាប់គ្នា
-- [ ] Frontend `npm test` និង `npm run build` ឆ្លង
-- [ ] GitHub Actions ខៀវលើ PR
-- [ ] `PROJECT_ANALYSIS.md` និង `FIX_PLAN.md` ត្រូវបានធ្វើបច្ចុប្បន្នភាព
+- [x] គ្មាន secret ក្នុង `docker-compose.yml`
+- [x] `docker compose config` ឆ្លង និងបង្ហាញគ្រប់ env
+- [x] `trust proxy` ដំណើរការ និងមាន test
+- [x] `grep "error.message" backend/src/api/routes/` → ០
+- [x] `npm test` ឆ្លង (១៩៥/១៩៥, concurrency=1)
+- [x] Frontend `npm test` និង `npm run build` ឆ្លង
+- [x] Lint backend + frontend ស្អាត
+- [x] `docker compose` stack healthy និង `/api/health` ត្រឹមត្រូវ
+- [x] `PROJECT_ANALYSIS.md` និង `FIX_PLAN.md` ត្រូវបានធ្វើបច្ចុប្បន្នភាព
+- [x] ច្បាប់ចម្លងផែនការរក្សាទុកក្នុង `docs/`
+- [ ] GitHub Actions ខៀវលើ PR (រង់ចាំ push ទៅ remote)
+- [ ] 3.1b + 3.2 (ការបំបែកឯកសារដែលនៅសល់)
 
 ---
 
 ## ពេលវេលាប៉ាន់ស្មាន
 
-| ដំណាក់កាល                            | ពេលវេលា       |
-| ------------------------------------ | ------------- |
-| ជំហាន ០ — ត្រៀម                      | ២០ នាទី       |
-| ជំហាន ១ — P0                         | ៣–៤ ម៉ោង      |
-| ជំហាន ២ — P1                         | ១ ថ្ងៃ        |
-| ជំហាន ៣ — P2                         | ២–៣ ថ្ងៃ      |
-| **សរុបដល់ Production-ready (P0+P1)** | **~១.៥ ថ្ងៃ** |
+| ដំណាក់កាល                            | ពេលវេលា       | ស្ថានភាព |
+| ------------------------------------ | ------------- | -------- |
+| ជំហាន ០ — ត្រៀម                      | ២០ នាទី       | ✅ |
+| ជំហាន ១ — P0                         | ៣–៤ ម៉ោង      | ✅ |
+| ជំហាន ២ — P1                         | ១ ថ្ងៃ        | ✅ |
+| ជំហាន ៣ — P2                         | ២–៣ ថ្ងៃ      | 🟡 ៦.៥/៨ |
+| **សរុបដល់ Production-ready (P0+P1)** | **~១.៥ ថ្ងៃ** | ✅ |
+
+---
+
+## ឯកសារយោង
+
+- `PROJECT_ANALYSIS.md` — លទ្ធផលស្កេនដើម (៣ ធ្នូ ២០២៦)
+- `docs/FIX_PLAN.md` — ច្បាប់ចម្លងផែនការនេះ (សម្រាប់អានក្នុងបរិបទ docs)
+
+> **ចំណាំ៖** `FIX_PLAN.md` នៅ root ជាឯកសារធ្វើការ (working copy) — កែនៅទីនោះ។ `docs/FIX_PLAN.md` ជាការចម្លងយោង; ពេលធ្វើបច្ចុប្បន្នភាព ត្រូវ copy មកវិញដើម្បីកុំឱ្យឃ្លាតគ្នា។
