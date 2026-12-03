@@ -4,6 +4,34 @@
 
 ---
 
+## ស្ថានភាពអនុវត្ត (ធ្វើបច្ចុប្បន្នភាព ៣ ធ្នូ ២០២៦)
+
+Branch៖ **`fix/production-hardening`** — ជំហាន ០ និង P0 ទាំង ៤ បានបញ្ចប់។
+
+| Commit | ការងារ | ស្ថានភាព |
+|---|---|---|
+| `8af12da` | feat: ban middleware + 1-day free trial (ការងារ WIP ដើម) | ✅ |
+| `fb98d2e` | docs: project analysis + remediation plan | ✅ |
+| `80edcda` | test: isolate episodeService suite from the real DB | ✅ |
+| `d4a0e08` | fix(compose): DB credentials from env | ✅ |
+| `b38701c` | fix(api): honor X-Forwarded-For behind reverse proxy | ✅ |
+| `55aa58a` | fix(compose): pass every documented env var | ✅ |
+| `d05fac3` | fix(api): mask internal error details in production | ✅ |
+
+**លទ្ធផលផ្ទៀងផ្ទាត់៖**
+- Backend tests៖ **១៨២ ឆ្លង / ០ ធ្លាក់** (ចាប់ពី ១៧៨ ឆ្លង ២ ធ្លាក់)
+- Frontend build៖ ជោគជ័យ (314 KB / 88 KB gzip)
+- `docker compose config`៖ ជោគជ័យ, env ទាំងអស់ resolve បាន
+- `grep error.message backend/src/api/routes/`៖ **០**
+- Working tree៖ ស្អាត
+
+**មូលហេតុពិតនៃ test flaky៖** test `episodeService` អាន DB ពិត ហើយ channel `-1005697585622` មាន status `BANNED` ក្នុង DB ម៉ាស៊ីនអភិវឌ្ឍន៍ → thread ត្រូវច្រោះចេញ។ ដោះដោយ stub `prisma.channel` ក្នុង `beforeEach` (មិនមែនបញ្ហា concurrency)។
+
+**មិនទាន់ធ្វើ (ត្រូវការការអនុញ្ញាត)៖** ជំហាន ២ (P1) និង ៣ (P2)។
+**មិនទាន់ផ្ទៀងផ្ទាត់៖** restart container (`docker compose up -d --force-recreate backend`) — ត្រូវធ្វើដោយអ្នក ព្រោះវាបញ្ឈប់ Bot ដែលកំពុងដំណើរការ។
+
+---
+
 ## ០. គោលការណ៍អនុវត្ត
 
 1. **មួយ commit = មួយបញ្ហា** — ងាយ revert ពេលមានបញ្ហា។
