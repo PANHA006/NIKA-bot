@@ -9,6 +9,7 @@ import { requireAdminAuth } from '../../middlewares/auth.js';
 import { timingSafeEqualStr } from '../../services/authService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
+import { verifyWebhookSignature } from '../../utils/webhookSignature.js';
 
 const router = Router();
 
@@ -33,6 +34,17 @@ router.post('/webhook', async (req, res) => {
     );
     if (!timingSafeEqualStr(providedSecret, expectedSecret)) {
       return res.status(401).json({ success: false, error: 'Invalid webhook secret' });
+    }
+
+    // 🔐 ស្រេចចិត្ត — បើកំណត់ PAYMENT_WEBHOOK_HMAC_SECRET នោះត្រូវផ្ទៀងផ្ទាត់ HMAC លើ body ផង
+    // (ការពារ spoof/replay បើ secret header ធ្លាយ)
+    const hmacSecret = process.env.PAYMENT_WEBHOOK_HMAC_SECRET || '';
+    if (hmacSecret) {
+      const signature =
+        req.headers['x-webhook-signature'] || req.headers['x-hub-signature-256'] || '';
+      if (!verifyWebhookSignature(req.rawBody, signature, hmacSecret)) {
+        return res.status(401).json({ success: false, error: 'Invalid webhook signature' });
+      }
     }
 
     const payload = req.body || {};
