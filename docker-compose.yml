@@ -42,12 +42,40 @@ services:
       # ⚠️ ចាំបាច់សម្រាប់ Webhook — បើទទេ Webhook ត្រូវបដិសេធ (503)
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
       PAYMENT_PENDING_TIMEOUT_MINUTES: ${PAYMENT_PENDING_TIMEOUT_MINUTES:-15}
+      PAYMENT_FAILED_RETENTION_DAYS: ${PAYMENT_FAILED_RETENTION_DAYS:-90}
+      PAYMENT_QR_COOLDOWN_MS: ${PAYMENT_QR_COOLDOWN_MS:-30000}
       PAYMENT_GATEWAY_URL: ${PAYMENT_GATEWAY_URL:-https://lorndavid.online}
       GATEWAY_ACCOUNT_ID: ${GATEWAY_ACCOUNT_ID}
       GATEWAY_MERCHANT_NAME: ${GATEWAY_MERCHANT_NAME}
       GATEWAY_STORE_LABEL: ${GATEWAY_STORE_LABEL}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-3000}}
+      # ចំនួន hop នៃ reverse proxy (ALB/Nginx = 1) — ទុកទទេក្នុង local dev
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       TZ: ${TZ:-Asia/Phnom_Penh}
+      # 🔔 ការរំលឹកកញ្ចប់ដែលនឹងផុតកំណត់
+      SUBSCRIPTION_REMINDER_ENABLED: ${SUBSCRIPTION_REMINDER_ENABLED:-true}
+      SUBSCRIPTION_REMINDER_DAYS: ${SUBSCRIPTION_REMINDER_DAYS:-3}
+      SUBSCRIPTION_REMINDER_HOUR: ${SUBSCRIPTION_REMINDER_HOUR:-9}
+      # 🧹 Group moderation
+      AUTO_DELETE_SERVICE_MESSAGES: ${AUTO_DELETE_SERVICE_MESSAGES:-true}
+      AUTO_ENFORCE_COMMENT_PERMISSIONS: ${AUTO_ENFORCE_COMMENT_PERMISSIONS:-true}
+      PROTECT_CHANNEL_CONTENT: ${PROTECT_CHANNEL_CONTENT:-true}
+      # ចំនួន EP អតិបរមាដែល Free user អាចមើលក្នុង Comment (0 = បិទទាំងអស់)
+      FREE_MAX_COMMENT_EPISODES: ${FREE_MAX_COMMENT_EPISODES:-2}
+      # ស្រេចចិត្ត — បើទទេ Bot នឹងស្វែងរក username ដោយខ្លួនឯង
+      BOT_USERNAME: ${BOT_USERNAME:-}
+      # 📢 Footer ផ្សាយពាណិជ្ជកម្មសម្រាប់ Free user
+      FREE_AD_FOOTER_ENABLED: ${FREE_AD_FOOTER_ENABLED:-true}
+      FREE_AD_FOOTER_TEXT: ${FREE_AD_FOOTER_TEXT:-}
+      FREE_AD_FOOTER_URL: ${FREE_AD_FOOTER_URL:-}
+      # 🗄️ Object Storage (ស្រេចចិត្ត) — បើទទេ Thumbnail រក្សាជា Base64 ក្នុង DB
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-}
       # 🧵 Background Jobs (pg-boss) — ប្រើ Postgres ខាងលើ
       JOB_QUEUE_ENABLED: ${JOB_QUEUE_ENABLED:-true}
       BROADCAST_SYNC_THRESHOLD: ${BROADCAST_SYNC_THRESHOLD:-200}
