@@ -1,9 +1,14 @@
 import { Markup } from 'telegraf';
 import { findOrCreateUser } from '../../services/userService.js';
-import { checkUserActiveSubscription } from '../../services/paymentService.js';
+import {
+  checkUserActiveSubscription,
+  claimFreeTrial,
+  hasUsedFreeTrial,
+} from '../../services/paymentService.js';
 import { getFreeChannelLinks } from '../../services/channelService.js';
 import { mainMenuKeyboard } from '../../config/keyboards.js';
 import { paymentCommandHandler } from './payment.js';
+import { buildFreeTrialButton } from './support.js';
 import {
   myChannelCommandHandler,
   escapeHtml,
@@ -16,6 +21,7 @@ import {
 export const createStartHandler = ({
   getOrCreateUser = findOrCreateUser,
   checkSubscription = checkUserActiveSubscription,
+  checkFreeTrial = hasUsedFreeTrial,
   fetchFreeChannelLinks = getFreeChannelLinks,
   openPayment = paymentCommandHandler,
 } = {}) => {
@@ -26,10 +32,11 @@ export const createStartHandler = ({
     const startPayload =
       ctx.startPayload || ctx.message?.text?.trim().split(/\s+/)[1] || '';
 
-    // ទាញយកទិន្នន័យ User, ស្ថានភាព VIP និង Free Channel Links ព្រមគ្នា
-    const [{ isNew }, subStatus, freeLinks] = await Promise.all([
+    // ទាញយកទិន្នន័យ User, ស្ថានភាព VIP, ប្រវត្តិ Free Trial និង Free Channel Links ព្រមគ្នា
+    const [{ isNew }, subStatus, trialStatus, freeLinks] = await Promise.all([
       getOrCreateUser(ctx.from),
       checkSubscription(telegramId),
+      checkFreeTrial(telegramId).catch(() => ({ used: false })),
       fetchFreeChannelLinks().catch(() => ({})),
     ]);
 
@@ -45,9 +52,12 @@ export const createStartHandler = ({
     // កាតព័ត៌មានស្ថានភាព VIP ឬកញ្ចប់សេវាកម្ម (រួមបញ្ចូលក្នុងសារតែ ១)
     if (subStatus.hasAccess) {
       const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A';
+      const expDateTime = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleString('km-KH') : 'N/A';
       const membershipBlock = subStatus.planType === 'LIFETIME'
         ? `💎 <b>សមាជិកភាព:</b> 👑 VIP Lifetime (មួយជីវិត)\n`
-        : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
+        : subStatus.planType === 'TRIAL'
+          ? `💎 <b>សមាជិកភាព:</b> 🎁 VIP Free Trial (១ ថ្ងៃ)\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDateTime}\n`
+          : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
 
       const vipMessage =
         greetingHeader +
@@ -85,7 +95,8 @@ export const createStartHandler = ({
       const plansKeyboard = Markup.inlineKeyboard([
         [Markup.button.callback('📢 ចូល VIP Channel របស់ខ្ញុំ', 'btn_view_plans')],
         getFreeChannelButtonsRow(freeLinks),
-        [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
+        [buildFreeTrialButton(Boolean(trialStatus?.used))],
+        [Markup.button.callback('💬 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
       ]);
 
       await ctx.reply(plansMessage, {
@@ -128,10 +139,11 @@ export const checkSubscriptionButtonHandler = async (ctx) => {
       );
     } else {
       const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleString('km-KH') : 'N/A';
+      const planLabel = subStatus.planType === 'TRIAL' ? '🎁 VIP Free Trial (១ ថ្ងៃ)' : '🌟 VIP Monthly ($1/ខែ)';
       await ctx.reply(
         `🌟 <b>ស្ថានភាពសមាជិកភាព:</b>\n\n` +
         `<blockquote>` +
-        `📦 <b>កញ្ចប់:</b> VIP Monthly ($1/ខែ)\n` +
+        `📦 <b>កញ្ចប់:</b> ${planLabel}\n` +
         `⏳ <b>កាលបរិច្ឆេទផុតកំណត់:</b> ${expDate}` +
         `</blockquote>`,
         { parse_mode: 'HTML' }
@@ -162,5 +174,63 @@ export const infoButtonHandler = async (ctx) => {
     `• Disaster Recovery៖ ធានាសមាជិកភាពទោះបី Channel ចាស់ខូច` +
     `</blockquote>`,
     { parse_mode: 'HTML' }
+  );
+};
+
+/**
+ * Handle callback ពេល User ចុចប៊ូតុង "🎁 Free Trial (1 ថ្ងៃ)"
+ */
+export const createFreeTrialButtonHandler = ({
+  claimTrial = claimFreeTrial,
+} = {}) => {
+  return async (ctx) => {
+    const result = await claimTrial(ctx.from);
+
+    if (result.ok) {
+      await ctx.answerCbQuery('🎁 បានបើក VIP Free Trial 1 ថ្ងៃជូនអ្នកហើយ!');
+      const expText = result.expireDate
+        ? new Date(result.expireDate).toLocaleString('km-KH')
+        : '២៤ ម៉ោង';
+      await ctx.reply(
+        `✅ <b>Free Trial ១ ថ្ងៃត្រូវបានបើកដំណើរការ!</b>\n⏳ <b>ផុតកំណត់នៅ:</b> ${expText}\n\n` +
+          `⚠️ <i>ពេលផុតកំណត់ ប្រព័ន្ធនឹងដកអ្នកចេញពី VIP Group/Channel ដោយស្វ័យប្រវត្តិ។</i>`,
+        { parse_mode: 'HTML' }
+      );
+      return;
+    }
+
+    if (result.reason === 'ALREADY_VIP') {
+      await ctx.answerCbQuery('💎 អ្នកជាសមាជិក VIP សកម្មស្រាប់ហើយ!', { show_alert: true });
+      return;
+    }
+
+    if (result.reason === 'ALREADY_USED') {
+      await ctx.answerCbQuery('⌛ Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ (ប្រើបានតែ ១ ដង)!', {
+        show_alert: true,
+      });
+      return;
+    }
+
+    await ctx.answerCbQuery('❌ មិនអាចបើក Free Trial បានទេ សូមព្យាយាមម្ដងទៀត។', { show_alert: true });
+  };
+};
+
+export const freeTrialButtonHandler = createFreeTrialButtonHandler();
+
+/**
+ * Handle callback ពេល User ចុចប៊ូតុង "⌛ Free Trial End"
+ */
+export const freeTrialEndedButtonHandler = async (ctx) => {
+  await ctx.answerCbQuery('⌛ អ្នកបានប្រើ Free Trial ១ ថ្ងៃរួចហើយ!', { show_alert: true });
+  await ctx.reply(
+    `⌛ <b>Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ!</b>\n\n` +
+      `សិទ្ធិ Free Trial អាចប្រើបានតែ ១ ដងគត់សម្រាប់គណនីនីមួយៗ។\n` +
+      `👉 សូមជាវកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត) ដើម្បីចូលទស្សនាបន្ត!`,
+    {
+      parse_mode: 'HTML',
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('💳 ទិញកញ្ចប់ VIP ឥឡូវនេះ', 'btn_view_plans')],
+      ]),
+    }
   );
 };

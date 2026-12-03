@@ -323,12 +323,17 @@ export const createOneTimeInviteLink = async ({
 /**
  * ផ្ញើ Invite Link ទៅកាន់ Chat ផ្ទាល់ខ្លួនរបស់ User ក្រោយពេលបង់ប្រាក់រួច (រចនាបថ Blockquote & Emojis)
  * @param {string|number} telegramId
- * @param {string} planType - "MONTHLY" ឬ "LIFETIME"
+ * @param {string} planType - "TRIAL", "MONTHLY" ឬ "LIFETIME"
  * @param {string} [orderId]
  */
 export const sendInviteLinkToUser = async (telegramId, planType, orderId = null) => {
   try {
-    const planText = planType === 'LIFETIME' ? '👑 VIP Lifetime ($5 - មួយជីវិត)' : '🌟 VIP Monthly ($1 - ៣០ ថ្ងៃ)';
+    const planText =
+      planType === 'LIFETIME'
+        ? '👑 VIP Lifetime ($5 - មួយជីវិត)'
+        : planType === 'TRIAL'
+          ? '🎁 VIP Free Trial (១ ថ្ងៃ / ២៤ ម៉ោង)'
+          : '🌟 VIP Monthly ($1 - ៣០ ថ្ងៃ)';
     
     // បង្កើត One-Time Link
     const linkResult = await createOneTimeInviteLink({
@@ -346,8 +351,13 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
       }).catch((e) => console.warn('Could not update payment invite link:', e.message));
     }
 
+    const headerLine =
+      planType === 'TRIAL'
+        ? `🎁 <b>សូមស្វាគមន៍! VIP Free Trial ១ ថ្ងៃត្រូវបានបើកដំណើរការ!</b>\n\n`
+        : `🎉 <b>អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ 🎁</b>\n\n`;
+
     const message =
-      `🎉 <b>អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ 🎁</b>\n\n` +
+      headerLine +
       `<blockquote>` +
       `📦 <b>កញ្ចប់សេវាកម្ម:</b> ${planText}\n` +
       `🔒 <b>សុវត្ថិភាព:</b> តំណភ្ជាប់ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +

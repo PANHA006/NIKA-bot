@@ -42,12 +42,13 @@ describe('Start / 🚀 /start command feature', () => {
     assert.match(card.text, /មានវីដេអូ និងរឿងភាគថ្មីៗជាច្រើន/);
 
     const rows = card.extra.reply_markup.inline_keyboard;
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4);
     assert.equal(rows[0][0].text, '📢 ចូល VIP Channel របស់ខ្ញុំ');
     assert.equal(rows[0][0].callback_data, 'btn_view_plans');
     assert.equal(rows[1][0].url, 'https://t.me/+serviceFree');
     assert.equal(rows[1][1].url, 'https://t.me/+freeChannel');
-    assert.equal(rows[2][0].callback_data, 'btn_pay_admin');
+    assert.equal(rows[2][0].callback_data, 'btn_free_trial');
+    assert.equal(rows[3][0].callback_data, 'btn_pay_admin');
   });
 
   it('shows active VIP status card with channel, free channels, check_sub, and admin buttons', async () => {

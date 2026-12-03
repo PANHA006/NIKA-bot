@@ -2,9 +2,14 @@ import { bot } from './config/bot.js';
 import { prisma, connectDatabase } from './database/prisma.js';
 import { registerBotMenuCommands } from './config/commands.js';
 import { loggerMiddleware } from './middlewares/logger.js';
+import { bannedUserMiddleware } from './middlewares/bannedUser.js';
 import { startApiServer } from './api/server.js';
 import { KEYBOARD_BUTTONS } from './config/keyboards.js';
-import { cleanupExpiredPayments, expireSubscriptions } from './services/paymentService.js';
+import {
+  cleanupExpiredPayments,
+  expireFreeTrials,
+  expireSubscriptions,
+} from './services/paymentService.js';
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
 import {
@@ -31,6 +36,8 @@ import {
   infoButtonHandler,
   myChannelButtonHandler,
   checkSubscriptionButtonHandler,
+  freeTrialButtonHandler,
+  freeTrialEndedButtonHandler,
 } from './handlers/commands/start.js';
 import {
   helpCommandHandler,
@@ -62,6 +69,7 @@ import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
 bot.use(loggerMiddleware);
+bot.use(bannedUserMiddleware);
 
 // លុបសារ Join/Leave (new_chat_members / left_chat_member) ដោយស្វ័យប្រវត្តិក្នុងគ្រប់ Group/Discussion
 bot.use(async (ctx, next) => {
@@ -150,6 +158,8 @@ bot.action(/^vid_view:(\d+):(\d+)$/, videoViewHandler);
 bot.action(/^vid_back:(\d+)$/, videoBackHandler);
 bot.action('vid_noop', (ctx) => ctx.answerCbQuery());
 bot.action('btn_pay_admin', paymentAdminHandler);
+bot.action('btn_free_trial', freeTrialButtonHandler);
+bot.action('btn_free_trial_ended', freeTrialEndedButtonHandler);
 
 // Callback Handlers សម្រាប់ជ្រើសរើស Plan និងផ្ទៀងផ្ទាត់ការបង់ប្រាក់
 bot.action(/^pay_plan:/, selectPlanHandler);
@@ -228,6 +238,13 @@ const launchBot = async () => {
       expireSubscriptions();
     }, 60 * 60 * 1000);
     expiryTimer.unref();
+
+    // 🎁 ពិនិត្យ Free Trial ១ ថ្ងៃដែលផុតកំណត់ រៀងរាល់ ៥ នាទីម្ដង ហើយដកចេញពី VIP Channel/Group ដោយស្វ័យប្រវត្តិ
+    await expireFreeTrials();
+    const trialExpiryTimer = setInterval(() => {
+      expireFreeTrials();
+    }, 5 * 60 * 1000);
+    trialExpiryTimer.unref();
 
     // 🔔 រំលឹក User ដែលកញ្ចប់ MONTHLY នឹងផុតកំណត់ (រៀងរាល់ថ្ងៃ ម៉ោង ៩:០០)
     if (String(process.env.SUBSCRIPTION_REMINDER_ENABLED ?? 'true').toLowerCase() !== 'false') {

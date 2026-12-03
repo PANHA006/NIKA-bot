@@ -1,6 +1,9 @@
 import { Markup } from 'telegraf';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
+import { sendInviteLinkToUser } from './channelService.js';
+import { findOrCreateUser } from './userService.js';
+import { upsertUserState } from './userStateService.js';
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
 const GATEWAY_ACCOUNT_ID = process.env.GATEWAY_ACCOUNT_ID || 'lorn_davit@bkrt';
@@ -413,7 +416,7 @@ export const checkUserActiveSubscription = async (telegramId) => {
     }
 
     if (sub.expireDate && sub.expireDate > now) {
-      return { hasAccess: true, planType: 'MONTHLY', expireDate: sub.expireDate };
+      return { hasAccess: true, planType: sub.planType, expireDate: sub.expireDate };
     }
 
     await prisma.subscription.update({
@@ -421,11 +424,57 @@ export const checkUserActiveSubscription = async (telegramId) => {
       data: { status: 'EXPIRED' },
     });
 
-    return { hasAccess: false, planType: 'MONTHLY', isExpired: true };
+    return { hasAccess: false, planType: sub.planType, isExpired: true };
   } catch (error) {
     console.error('❌ Error checking user subscription:', error);
     return { hasAccess: false };
   }
+};
+
+const processExpiredSubscriptionUsers = async ({
+  expiredSubs,
+  now,
+  telegram,
+  removeFromVip,
+  dmText,
+}) => {
+  let removedCount = 0;
+  for (const sub of expiredSubs) {
+    const telegramId = sub.user?.telegramId;
+    if (!telegramId) continue;
+
+    const activePaid = await prisma.subscription.findFirst({
+      where: {
+        userId: sub.userId,
+        status: 'ACTIVE',
+        OR: [
+          { planType: 'LIFETIME' },
+          { planType: 'MONTHLY', expireDate: { gt: now } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (activePaid) continue;
+
+    await upsertUserState({
+      userId: sub.userId,
+      currentState: 'VIP_EXPIRED',
+      lastAction: 'SUBSCRIPTION_EXPIRED',
+    }).catch(() => {});
+
+    const { removedChats } = await removeFromVip(telegramId, { telegram });
+    if (removedChats > 0) removedCount += 1;
+
+    await telegram
+      .sendMessage(telegramId, dmText, {
+        parse_mode: 'HTML',
+        ...Markup.inlineKeyboard([
+          [Markup.button.callback('💳 ទិញកញ្ចប់ VIP ឥឡូវនេះ', 'btn_view_plans')],
+        ]),
+      })
+      .catch(() => {});
+  }
+  return removedCount;
 };
 
 /**
@@ -433,10 +482,28 @@ export const checkUserActiveSubscription = async (telegramId) => {
  * ត្រូវរត់ជា Cron ដើម្បីឱ្យស្ថិតិ VIP និង Filter ត្រឹមត្រូវ (មិនពឹងលើ Lazy Update ពេល User ចុច)
  * @param {object} [options]
  * @param {Date} [options.now]
- * @returns {Promise<{ expiredCount: number }>}
+ * @returns {Promise<{ expiredCount: number, removedCount?: number }>}
  */
-export const expireSubscriptions = async ({ now = new Date() } = {}) => {
+export const expireSubscriptions = async ({
+  now = new Date(),
+  telegram = bot.telegram,
+  removeFromVip = removeUserFromVipChats,
+} = {}) => {
   try {
+    const canFetchExpired = typeof prisma.subscription?.findMany === 'function';
+    const expiredSubs = canFetchExpired
+      ? await prisma.subscription.findMany({
+          where: {
+            status: 'ACTIVE',
+            planType: 'MONTHLY',
+            expireDate: { lt: now },
+          },
+          include: {
+            user: { select: { id: true, telegramId: true } },
+          },
+        })
+      : null;
+
     const result = await prisma.subscription.updateMany({
       where: {
         status: 'ACTIVE',
@@ -446,14 +513,197 @@ export const expireSubscriptions = async ({ now = new Date() } = {}) => {
       data: { status: 'EXPIRED' },
     });
 
-    if (result.count > 0) {
-      console.log(`⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន ${result.count} ជា EXPIRED`);
+    const expiredCount = result.count ?? 0;
+    if (expiredCount > 0) {
+      console.log(`⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន ${expiredCount} ជា EXPIRED`);
     }
 
-    return { expiredCount: result.count ?? 0 };
+    if (Array.isArray(expiredSubs) && expiredSubs.length > 0) {
+      const removedCount = await processExpiredSubscriptionUsers({
+        expiredSubs,
+        now,
+        telegram,
+        removeFromVip,
+        dmText:
+          `⏰ <b>កញ្ចប់ VIP Monthly របស់អ្នកបានផុតកំណត់ហើយ!</b>\n\n` +
+          `ប្រព័ន្ធបានដកសិទ្ធិចូល VIP Channel/Group ដោយស្វ័យប្រវត្តិ។\n` +
+          `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីបន្តសុពលភាព VIP ($1/ខែ ឬ $5/មួយជីវិត)!`,
+      });
+      return { expiredCount, removedCount };
+    }
+
+    return { expiredCount };
   } catch (error) {
     console.error('❌ Error expiring subscriptions:', error.message);
     return { expiredCount: 0 };
+  }
+};
+
+const FREE_TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * ពិនិត្យមើលថាតើ User ធ្លាប់ប្រើ Free Trial ១ ថ្ងៃរួចហើយឬនៅ (១ User / ១ ដង)
+ */
+export const hasUsedFreeTrial = async (telegramId) => {
+  if (!telegramId) return { used: false, trial: null };
+  try {
+    const user = await prisma.user.findUnique({
+      where: { telegramId: String(telegramId) },
+      select: {
+        id: true,
+        subscriptions: {
+          where: { planType: 'TRIAL' },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { id: true, status: true, expireDate: true },
+        },
+      },
+    });
+    const trial = user?.subscriptions?.[0] || null;
+    return { used: Boolean(trial), trial };
+  } catch (error) {
+    console.warn('⚠️ មិនអាចពិនិត្យប្រវត្តិ Free Trial បានទេ:', error.message);
+    return { used: false, trial: null };
+  }
+};
+
+/**
+ * បើកដំណើរការ Free Trial ១ ថ្ងៃ (24 ម៉ោង) សម្រាប់ User ម្នាក់ ១ ដង
+ */
+export const claimFreeTrial = async (
+  telegramUser,
+  {
+    now = new Date(),
+    getOrCreateUser = findOrCreateUser,
+    checkSubscription = checkUserActiveSubscription,
+    sendInvite = sendInviteLinkToUser,
+  } = {}
+) => {
+  if (!telegramUser?.id) {
+    return { ok: false, reason: 'INVALID_USER' };
+  }
+
+  const subStatus = await checkSubscription(telegramUser.id);
+  if (subStatus?.hasAccess) {
+    return { ok: false, reason: 'ALREADY_VIP', subStatus };
+  }
+
+  const { user } = await getOrCreateUser(telegramUser);
+  const existingTrial = await prisma.subscription.findFirst({
+    where: { userId: user.id, planType: 'TRIAL' },
+  });
+  if (existingTrial) {
+    return { ok: false, reason: 'ALREADY_USED', trial: existingTrial };
+  }
+
+  const expireDate = new Date(now.getTime() + FREE_TRIAL_DURATION_MS);
+  const subscription = await prisma.subscription.create({
+    data: {
+      userId: user.id,
+      planType: 'TRIAL',
+      status: 'ACTIVE',
+      startDate: now,
+      expireDate,
+    },
+  });
+
+  await upsertUserState({
+    userId: user.id,
+    currentState: 'VIP_ACTIVE',
+    lastAction: 'CLAIM_FREE_TRIAL',
+  }).catch(() => {});
+
+  const inviteResult = await sendInvite(telegramUser.id, 'TRIAL');
+  return { ok: true, subscription, expireDate, inviteResult };
+};
+
+/**
+ * ដក User ចេញពី VIP Channel និង VIP Discussion Group (ban រួច unban វិញភ្លាម ដើម្បីកុំឱ្យជាប់ blacklist)
+ */
+export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegram } = {}) => {
+  if (!telegramId) return { removedChats: 0 };
+
+  const chatIds = new Set();
+  try {
+    const vipChannels = await prisma.channel.findMany({
+      where: { role: 'VIP', status: 'LIVE' },
+      select: { channelId: true, discussionChatId: true },
+    });
+    for (const ch of vipChannels || []) {
+      if (ch.channelId) chatIds.add(String(ch.channelId));
+      if (ch.discussionChatId) chatIds.add(String(ch.discussionChatId));
+    }
+  } catch (err) {
+    console.warn('⚠️ មិនអាចទាញបញ្ជី VIP Channels សម្រាប់ដក User:', err.message);
+  }
+
+  if (chatIds.size === 0 && process.env.CHANNEL_ID) {
+    chatIds.add(String(process.env.CHANNEL_ID));
+  }
+
+  let removedChats = 0;
+  const numericUserId = Number(telegramId);
+  for (const chatId of chatIds) {
+    try {
+      await telegram.banChatMember(chatId, numericUserId);
+      await telegram.unbanChatMember(chatId, numericUserId, { only_if_banned: true });
+      removedChats += 1;
+    } catch (err) {
+      console.warn(`⚠️ មិនអាចដក User ${telegramId} ចេញពី ${chatId}:`, err.message);
+    }
+  }
+
+  return { removedChats };
+};
+
+/**
+ * កត់ត្រា Free Trial ១ ថ្ងៃដែលផុតកំណត់ជា EXPIRED និងដក User ចេញពី VIP Channel/Group ដោយស្វ័យប្រវត្តិ
+ */
+export const expireFreeTrials = async ({
+  now = new Date(),
+  telegram = bot.telegram,
+  removeFromVip = removeUserFromVipChats,
+} = {}) => {
+  try {
+    const expiredTrials = await prisma.subscription.findMany({
+      where: {
+        status: 'ACTIVE',
+        planType: 'TRIAL',
+        expireDate: { lt: now },
+      },
+      include: {
+        user: { select: { id: true, telegramId: true } },
+      },
+    });
+
+    if (!expiredTrials || expiredTrials.length === 0) {
+      return { expiredCount: 0, removedCount: 0 };
+    }
+
+    const trialIds = expiredTrials.map((s) => s.id);
+    await prisma.subscription.updateMany({
+      where: { id: { in: trialIds } },
+      data: { status: 'EXPIRED' },
+    });
+
+    const removedCount = await processExpiredSubscriptionUsers({
+      expiredSubs: expiredTrials,
+      now,
+      telegram,
+      removeFromVip,
+      dmText:
+        `⌛ <b>VIP Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ!</b>\n\n` +
+        `ប្រព័ន្ធបានដកសិទ្ធិចូល VIP Channel/Group ដោយស្វ័យប្រវត្តិ។\n` +
+        `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីទិញកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត) និងចូលទស្សនាបន្ត!`,
+    });
+
+    console.log(
+      `⏰ បានបិទ Free Trial ផុតកំណត់ ${expiredTrials.length} និងដកចេញពី VIP ${removedCount} នាក់`
+    );
+    return { expiredCount: expiredTrials.length, removedCount };
+  } catch (error) {
+    console.error('❌ Error expiring free trials:', error.message);
+    return { expiredCount: 0, removedCount: 0 };
   }
 };
 

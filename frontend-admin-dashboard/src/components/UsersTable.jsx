@@ -149,8 +149,26 @@ export default function UsersTable({
                       )}
                     </td>
                     <td>
-                      {u.vipPlan ? (
-                        <span className="mat-chip mat-chip-amber">👑 {u.vipPlan}</span>
+                      {u.vipPlan === 'TRIAL' ? (
+                        <div>
+                          <span className="mat-chip mat-chip-amber">🎁 TRIAL</span>
+                          {u.vipExpireDate && (
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                              ដល់ {new Date(u.vipExpireDate).toLocaleString('km-KH')}
+                            </div>
+                          )}
+                        </div>
+                      ) : u.vipPlan === 'LIFETIME' ? (
+                        <span className="mat-chip mat-chip-amber">👑 LIFETIME</span>
+                      ) : u.vipPlan ? (
+                        <div>
+                          <span className="mat-chip mat-chip-amber">🌟 {u.vipPlan}</span>
+                          {u.vipExpireDate && (
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px' }}>
+                              ដល់ {new Date(u.vipExpireDate).toLocaleDateString('km-KH')}
+                            </div>
+                          )}
+                        </div>
                       ) : (
                         <span className="mat-chip mat-chip-muted">Free</span>
                       )}

@@ -1,5 +1,5 @@
 import { Markup } from 'telegraf';
-import { contactAdminHandler } from './support.js';
+import { buildFreeTrialButton, contactAdminHandler } from './support.js';
 import { prisma } from '../../database/prisma.js';
 import { findOrCreateUser } from '../../services/userService.js';
 import {
@@ -8,6 +8,7 @@ import {
   checkGatewayPaymentStatus,
   activateSubscription,
   checkUserActiveSubscription,
+  hasUsedFreeTrial,
 } from '../../services/paymentService.js';
 import {
   sendInviteLinkToUser,
@@ -40,13 +41,34 @@ export const paymentCommandHandler = async (ctx) => {
     `</blockquote>\n\n` +
     `✅ <b>ចុចប៊ូតុងខាងក្រោមដើម្បីទិញ៖</b>`;
 
-  const keyboard = Markup.inlineKeyboard([
+  let showFreeTrial = true;
+  let trialUsed = false;
+  if (ctx.from?.id) {
+    try {
+      const [subStatus, trialStatus] = await Promise.all([
+        checkUserActiveSubscription(ctx.from.id),
+        hasUsedFreeTrial(ctx.from.id),
+      ]);
+      showFreeTrial = !subStatus?.hasAccess;
+      trialUsed = Boolean(trialStatus?.used);
+    } catch {
+      showFreeTrial = true;
+      trialUsed = false;
+    }
+  }
+
+  const rows = [
     [
-      Markup.button.callback('🛒 ជាវកញ្ចប់ $1 / ខែ', 'pay_plan:MONTHLY'),
-      Markup.button.callback('👑 ជាវមួយជីវិត $5', 'pay_plan:LIFETIME'),
+      Markup.button.callback('🌟 VIP 1 ខែ • $1', 'pay_plan:MONTHLY'),
+      Markup.button.callback('👑 មួយជីវិត • $5', 'pay_plan:LIFETIME'),
     ],
-    [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
-  ]);
+  ];
+  if (showFreeTrial) {
+    rows.push([buildFreeTrialButton(trialUsed)]);
+  }
+  rows.push([Markup.button.callback('💬 ទំនាក់ទំនង Admin', 'btn_pay_admin')]);
+
+  const keyboard = Markup.inlineKeyboard(rows);
 
   await ctx.reply(paymentMessage, {
     parse_mode: 'HTML',
