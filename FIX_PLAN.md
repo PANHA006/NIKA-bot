@@ -7,7 +7,6 @@
 ## ស្ថានភាពអនុវត្ត (ធ្វើបច្ចុប្បន្នភាព ៣ ធ្នូ ២០២៦)
 
 Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង P2 ៥/៨ បានបញ្ចប់។
-
 | Commit    | ការងារ                                                   | ស្ថានភាព |
 | --------- | -------------------------------------------------------- | -------- |
 | `8af12da` | feat: ban middleware + 1-day free trial (ការងារ WIP ដើម) | ✅        |
@@ -31,6 +30,8 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 | `7f3836e` | feat(db): enums for critical columns + amount precision  | ✅        |
 | `26391b0` | fix(bot): launch មិន await + health រាយការណ៍ bot ត្រឹមត្រូវ | ✅        |
 | `212bfc1` | feat(auth): httpOnly cookie + logout endpoint (backend)   | ✅        |
+| `8430725` | feat(auth): dashboard ប្រើ httpOnly cookie (frontend)      | ✅        |
+| `0b4a1c9` | fix(auth): កុំដាក់ `Secure` លើ HTTP (dev login ដំណើរការ)   | ✅        |
 
 **លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ)៖**
 
@@ -45,14 +46,13 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 - `grep error.message backend/src/api/routes/`៖ **០**
 - Working tree៖ ស្អាត
 
-### P2 ដែលនៅសល់ (៤ ចំណុច)
+### P2 ដែលនៅសល់ (៣ ចំណុច)
 
 | # | ការងារ | ហានិភ័យ | ហេតុផលដែលមិនទាន់ធ្វើ |
 | --- | --- | --- | --- |
-| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (active channel ids, cache) — ត្រូវរចនា shared-state module មុន |
+| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (៥ variables + ៣ caches, ~៤០ reference ត្រង់ៗ) — ត្រូវដក state ចេញជា module មុន |
 | 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) | 🟡 មធ្យម | ត្រូវការការផ្ទៀងផ្ទាត់ដោយភ្នែក (UI) — គ្មាន E2E test |
-| 3.5 | ប្តូរ `console.log` ៣២ កន្លែង ទៅ pino | 🟡 មធ្យម | សារខ្មែរដែលអ្នកមើលក្នុង `docker logs` នឹងក្លាយជា JSON — គួរសម្រេចរឿង log shipping មុន |
-| 3.6 | Admin auth៖ httpOnly cookie + revoke | 🟠 មធ្យម-ខ្ពស់ | **Backend រួចរាល់** (`212bfc1`) — នៅសល់ការផ្លាស់ frontend ពី localStorage ទៅ cookie |
+| 3.5 | ប្តូរ `console.*` ១០៦ កន្លែង ក្នុង ២២ ឯកសារ ទៅ pino | 🟡 មធ្យម | សារខ្មែរដែលអ្នកមើលក្នុង `docker logs` នឹងក្លាយជា JSON — គួរសម្រេចរឿង log shipping មុន |
 
 **ចំណាំលើ 3.3 (enums)៖** បម្លែងតែ ៥ វាលដែលមានឥទ្ធិពលលើលុយ និងការចូលដំណើរការ (`PlanType`, `SubscriptionStatus`, `PaymentStatus`, `ChannelRole`, `ChannelStatus`)។ ចាកចេញជា String ដោយចេតនា៖ `UserState.currentState` (អាចទទួល state ពី parameter), `sendAs`, `mediaType`, `targetGroup` (មិនមាន literal កំណត់ច្បាស់)។
 
@@ -65,7 +65,9 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 
 **ស្ថានភាព stack ក្រោយ rebuild៖** `docker compose up -d --build backend` → container **healthy**, `prisma migrate deploy` = "No pending migrations", API :5000, job queue 2 workers, Bot @nika_plus_bot កំពុង polling។
 
-**អនុសាសន៍លំដាប់បន្ត៖** 3.1 → 3.2 → 3.5 → 3.6។
+**រកឃើញពេលផ្ទៀងផ្ទាត់ 3.6-frontend (E2E តាម nginx :3100)៖** cookie ដំបូងមានទង់ `Secure` ព្រោះ `isCookieSecure()` មើលតែ `NODE_ENV=production` — ប៉ុន្តែ dev ចូលតាម `http://localhost:3100` ដូច្នេះ browser **មិនផ្ញើ cookie មកវិញ** → login នឹងបរាជ័យស្ងាត់ៗ (test មិនចាប់បាន ព្រោះ test ផ្ញើ cookie ដោយដៃ)។ កែ៖ `isCookieSecure(req)` មើល `req.secure` (គោរព `trust proxy`) លើកលែងតែ `COOKIE_SECURE` បង្ខំ។ ផ្ទៀងផ្ទាត់ពិត៖ `http` → គ្មាន `Secure` (login ចេញ 200, `/me` ២០០), `COOKIE_SECURE=true` → មាន `Secure`។
+
+**អនុសាសន៍លំដាប់បន្ត៖** 3.1 → 3.2 → 3.5។
 
 **មូលហេតុពិតនៃ test flaky៖** test `episodeService` អាន DB ពិត ហើយ channel `-1005697585622` មាន status `BANNED` ក្នុង DB ម៉ាស៊ីនអភិវឌ្ឍន៍ → thread ត្រូវច្រោះចេញ។ ដោះដោយ stub `prisma.channel` ក្នុង `beforeEach` (មិនមែនបញ្ហា concurrency)។ បន្ថែម `--test-concurrency=1` ជាខែលបន្ទាប់បន្សំ។
 

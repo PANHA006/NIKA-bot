@@ -41,10 +41,19 @@ export const serializeCookie = (name, value, { maxAgeSeconds, secure = false, pa
   return parts.join('; ');
 };
 
-/** Cookie ត្រូវផ្ញើតែលើ HTTPS នៅ production (អាចបង្ខំបិទដោយ COOKIE_SECURE=false) */
-export const isCookieSecure = () => {
+/**
+ * Cookie ត្រូវផ្ញើតែលើ HTTPS។ កំណត់ដោយ:
+ * 1. `COOKIE_SECURE=true|false` — បង្ខំ (អាចប្រើបើដាក់ TLS នៅ proxy ខាងមុខ)
+ * 2. បើមិនកំណត់ → មើល protocol ពិតរបស់ request (`req.secure`, គោរព `trust proxy`)
+ *
+ * ហេតុអ្វីមិនប្រើ `NODE_ENV`: container រត់ production តែ dev ចូលតាម
+ * `http://localhost:3100` — បើដាក់ `Secure` browser នឹងមិនផ្ញើ cookie មកវិញ
+ * ហើយ dashboard នឹង login មិនចេញ។
+ * @param {{ secure?: boolean }|undefined} req Express request
+ */
+export const isCookieSecure = (req) => {
   const override = (process.env.COOKIE_SECURE || '').trim().toLowerCase();
   if (override === 'true') return true;
   if (override === 'false') return false;
-  return process.env.NODE_ENV === 'production';
+  return Boolean(req?.secure);
 };

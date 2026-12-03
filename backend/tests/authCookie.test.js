@@ -113,13 +113,22 @@ describe('Admin auth cookie', () => {
     assert.match(setCookie, /Max-Age=0/);
   });
 
-  it('adds Secure in production and allows COOKIE_SECURE=false override', async () => {
+  it('omits Secure on plain HTTP so local development can log in', async () => {
     process.env.NODE_ENV = 'production';
-    const prod = await login();
-    assert.match(prod.headers.get('set-cookie'), /Secure/i);
+    process.env.COOKIE_SECURE = '';
+    const plain = await login();
+    assert.doesNotMatch(plain.headers.get('set-cookie'), /Secure/i);
+  });
+
+  it('honors COOKIE_SECURE overrides in both directions', async () => {
+    process.env.NODE_ENV = 'production';
+
+    process.env.COOKIE_SECURE = 'true';
+    const forced = await login();
+    assert.match(forced.headers.get('set-cookie'), /Secure/i);
 
     process.env.COOKIE_SECURE = 'false';
-    const insecure = await login();
-    assert.doesNotMatch(insecure.headers.get('set-cookie'), /Secure/i);
+    const disabled = await login();
+    assert.doesNotMatch(disabled.headers.get('set-cookie'), /Secure/i);
   });
 });

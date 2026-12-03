@@ -50,7 +50,7 @@ router.post('/login', (req, res) => {
     'Set-Cookie',
     serializeCookie(ADMIN_COOKIE_NAME, token, {
       maxAgeSeconds,
-      secure: isCookieSecure(),
+      secure: isCookieSecure(req),
     })
   );
 
@@ -72,7 +72,7 @@ router.post('/login', (req, res) => {
 router.post('/logout', (req, res) => {
   res.setHeader(
     'Set-Cookie',
-    serializeCookie(ADMIN_COOKIE_NAME, '', { maxAgeSeconds: 0, secure: isCookieSecure() })
+    serializeCookie(ADMIN_COOKIE_NAME, '', { maxAgeSeconds: 0, secure: isCookieSecure(req) })
   );
   return res.json({ success: true });
 });
