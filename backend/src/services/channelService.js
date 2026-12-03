@@ -9,59 +9,52 @@ import {
   isContentProtectionEnabled,
 } from '../utils/groupModeration.js';
 
-// ទាញយក Channel ID ពី Environment Variable (ឬ Database `channels` table)
-let activeChannelId = process.env.CHANNEL_ID?.trim() || null;
-export const SERVICE_CHANNEL_ID = process.env.SERVICE_CHANNEL_ID?.trim() || null;
-export const FREE_CHANNEL_ID = process.env.FREE_CHANNEL_ID?.trim() || null;
-export const STORAGE_CHANNEL_ID = process.env.STORAGE_CHANNEL_ID?.trim() || null;
-let activeServiceChannelId = SERVICE_CHANNEL_ID;
-let activeFreeChannelId = FREE_CHANNEL_ID;
-let activeStorageChannelId = STORAGE_CHANNEL_ID;
-let activeBackupChannelId = process.env.BACKUP_CHANNEL_ID?.trim() || null;
+// រាល់ state រួម (active channel ids + cache) នៅ `channelState.js` តែម្តង។
+// Re-export ដើម្បីរក្សា importers ចាស់ (routes/handlers/tests) មិនឱ្យបែក។
+import {
+  FREE_CHANNEL_ID,
+  SERVICE_CHANNEL_ID,
+  STORAGE_CHANNEL_ID,
+  clearChannelCaches,
+  clearChatLookupFailure,
+  getActiveBackupChannelId,
+  getActiveChannelId,
+  getActiveFreeChannelId,
+  getActiveServiceChannelId,
+  getActiveStorageChannelId,
+  getChannelDiscussionId,
+  getPublicInviteLinkCache,
+  isChatLookupFailing,
+  markChatLookupFailure,
+  setActiveBackupChannelId,
+  setActiveChannelByRole,
+  setActiveChannelId,
+  setActiveFreeChannelId,
+  setActiveServiceChannelId,
+  setActiveStorageChannelId,
+  setChannelDiscussionId,
+} from './channelState.js';
 
-const publicInviteLinkCache = new Map();
-const channelDiscussionCache = new Map();
-
-// F15 — Negative cache: ចងចាំ Channel ដែល getChat បរាជ័យ ៥ នាទី
-// (Channel ត្រូវ Ban ឬ Bot ត្រូវគេដកចេញ) ដើម្បីកុំឱ្យ dashboard poll វាយ Telegram ច្រើនដង
-const CHAT_LOOKUP_FAILURE_TTL_MS = 5 * 60 * 1000;
-const chatLookupFailureCache = new Map();
-
-export const isChatLookupFailing = (channelId, nowMs = Date.now()) => {
-  const entry = chatLookupFailureCache.get(String(channelId));
-  if (!entry) return false;
-  if (entry.expiresAt <= nowMs) {
-    chatLookupFailureCache.delete(String(channelId));
-    return false;
-  }
-  return true;
-};
-
-export const markChatLookupFailure = (channelId, nowMs = Date.now()) => {
-  chatLookupFailureCache.set(String(channelId), {
-    expiresAt: nowMs + CHAT_LOOKUP_FAILURE_TTL_MS,
-  });
-};
-
-export const clearChatLookupFailure = (channelId) => {
-  chatLookupFailureCache.delete(String(channelId));
-};
-
-export const clearChannelCaches = () => {
-  chatLookupFailureCache.clear();
-  channelDiscussionCache.clear();
-};
-
-export const getChannelDiscussionId = (channelId) =>
-  channelDiscussionCache.get(String(channelId)) || null;
-
-export const setChannelDiscussionId = (channelId, linkedChatId) => {
-  if (linkedChatId) {
-    channelDiscussionCache.set(String(channelId), String(linkedChatId));
-    clearChatLookupFailure(channelId);
-  } else {
-    channelDiscussionCache.delete(String(channelId));
-  }
+export {
+  FREE_CHANNEL_ID,
+  SERVICE_CHANNEL_ID,
+  STORAGE_CHANNEL_ID,
+  clearChannelCaches,
+  clearChatLookupFailure,
+  getActiveBackupChannelId,
+  getActiveChannelId,
+  getActiveFreeChannelId,
+  getActiveServiceChannelId,
+  getActiveStorageChannelId,
+  getChannelDiscussionId,
+  isChatLookupFailing,
+  markChatLookupFailure,
+  setActiveBackupChannelId,
+  setActiveChannelId,
+  setActiveFreeChannelId,
+  setActiveServiceChannelId,
+  setActiveStorageChannelId,
+  setChannelDiscussionId,
 };
 
 const escapeHtml = (value) => {
@@ -86,39 +79,21 @@ export const maskText = (value, visibleStart = 2, visibleEnd = 0) => {
 };
 
 /**
- * Update Channel ID ថ្មី (ពេល Channel ចាស់ខូច ឬផ្លាស់ប្ដូរ)
- * @param {string} newChannelId
- */
-export const setActiveChannelId = (newChannelId) => {
-  activeChannelId = newChannelId;
-  logger.info({ newChannelId }, '📢 Channel ID ត្រូវបានផ្លាស់ប្ដូរទៅកាន់៖ {newChannelId}');
-};
-
-export const getActiveChannelId = () => activeChannelId;
-export const getActiveServiceChannelId = () => activeServiceChannelId;
-export const getActiveFreeChannelId = () => activeFreeChannelId;
-export const getActiveStorageChannelId = () => activeStorageChannelId;
-export const getActiveBackupChannelId = () => activeBackupChannelId;
-export const setActiveStorageChannelId = (id) => {
-  activeStorageChannelId = id ? String(id).trim() : null;
-};
-
-/**
  * Seed default channels from .env into the channels table if empty.
  */
 export const seedDefaultChannelsIfEmpty = async () => {
   try {
     const count = await prisma.channel.count();
     if (count > 0) {
-      if (activeStorageChannelId) {
+      if (getActiveStorageChannelId()) {
         const storageCount = await prisma.channel.count({ where: { role: 'STORAGE' } });
         if (storageCount === 0) {
           await prisma.channel.upsert({
-            where: { channelId: activeStorageChannelId },
+            where: { channelId: getActiveStorageChannelId() },
             update: {},
             create: {
               name: 'NIKA Video Storage',
-              channelId: activeStorageChannelId,
+              channelId: getActiveStorageChannelId(),
               role: 'STORAGE',
               status: 'LIVE',
               isActive: true,
@@ -131,30 +106,30 @@ export const seedDefaultChannelsIfEmpty = async () => {
     }
 
     const defaults = [];
-    if (activeChannelId) {
+    if (getActiveChannelId()) {
       defaults.push({
         name: 'NIKA VIP Channel',
-        channelId: activeChannelId,
+        channelId: getActiveChannelId(),
         role: 'VIP',
         status: 'LIVE',
         isActive: true,
         description: 'Channel សម្រាប់សមាជិក VIP ($1/mo, $5/Lifetime)',
       });
     }
-    if (activeServiceChannelId) {
+    if (getActiveServiceChannelId()) {
       defaults.push({
         name: 'NIKA Service Receipt',
-        channelId: activeServiceChannelId,
+        channelId: getActiveServiceChannelId(),
         role: 'SERVICE',
         status: 'LIVE',
         isActive: true,
         description: 'Channel សម្រាប់ផ្ញើវិក្កយបត្របង់ប្រាក់ (NIKA Service)',
       });
     }
-    if (activeFreeChannelId) {
+    if (getActiveFreeChannelId()) {
       defaults.push({
         name: 'NIKA Free Video',
-        channelId: activeFreeChannelId,
+        channelId: getActiveFreeChannelId(),
         role: 'FREE',
         status: 'LIVE',
         isActive: true,
@@ -173,10 +148,10 @@ export const seedDefaultChannelsIfEmpty = async () => {
       });
     }
 
-    if (activeStorageChannelId) {
+    if (getActiveStorageChannelId()) {
       defaults.push({
         name: 'NIKA Video Storage',
-        channelId: activeStorageChannelId,
+        channelId: getActiveStorageChannelId(),
         role: 'STORAGE',
         status: 'LIVE',
         isActive: true,
@@ -206,11 +181,7 @@ export const loadActiveChannelsFromDb = async () => {
       orderBy: { updatedAt: 'desc' },
     });
     for (const ch of liveChannels) {
-      if (ch.role === 'VIP') activeChannelId = ch.channelId;
-      if (ch.role === 'SERVICE') activeServiceChannelId = ch.channelId;
-      if (ch.role === 'FREE') activeFreeChannelId = ch.channelId;
-      if (ch.role === 'STORAGE') activeStorageChannelId = ch.channelId;
-      if (ch.role === 'BACKUP') activeBackupChannelId = ch.channelId;
+      setActiveChannelByRole(ch.role, ch.channelId);
       if (ch.discussionChatId) {
         setChannelDiscussionId(ch.channelId, ch.discussionChatId);
       }
@@ -265,16 +236,9 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId })
     return { role, newChannelId: cleanId, ...migration };
   }
 
-  if (role === 'SERVICE') {
-    activeServiceChannelId = cleanId;
-    publicInviteLinkCache.clear();
-  } else if (role === 'FREE') {
-    activeFreeChannelId = cleanId;
-    publicInviteLinkCache.clear();
-  } else if (role === 'STORAGE') {
-    activeStorageChannelId = cleanId;
-  } else if (role === 'BACKUP') {
-    activeBackupChannelId = cleanId;
+  setActiveChannelByRole(role, cleanId);
+  if (role === 'SERVICE' || role === 'FREE') {
+    getPublicInviteLinkCache().clear();
   }
 
   return { role, newChannelId: cleanId, totalActive: 0, sentCount: 0, failedCount: 0 };
@@ -286,7 +250,7 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId })
  * @returns {Promise<{ success: boolean, inviteLink: string, error?: string }>}
  */
 export const createOneTimeInviteLink = async ({
-  channelId = activeChannelId,
+  channelId = getActiveChannelId(),
   telegramId,
   name = 'VIP Member',
   expireHours = 24,
@@ -349,7 +313,7 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
     if (orderId) {
       await prisma.payment.updateMany({
         where: { orderId },
-        data: { inviteLink, channelId: activeChannelId },
+        data: { inviteLink, channelId: getActiveChannelId() },
       }).catch((e) => logger.warn({ e_message: e.message }, 'Could not update payment invite link:'));
     }
 
@@ -460,14 +424,14 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
  */
 export const getPublicChannelLink = async (channelId, telegram = bot.telegram) => {
   if (!channelId) return null;
-  if (publicInviteLinkCache.has(channelId)) {
-    return publicInviteLinkCache.get(channelId);
+  if (getPublicInviteLinkCache().has(channelId)) {
+    return getPublicInviteLinkCache().get(channelId);
   }
 
   try {
     const inviteLink = await telegram.exportChatInviteLink(channelId);
     if (inviteLink) {
-      publicInviteLinkCache.set(channelId, inviteLink);
+      getPublicInviteLinkCache().set(channelId, inviteLink);
       return inviteLink;
     }
   } catch (err) {
@@ -482,8 +446,8 @@ export const getPublicChannelLink = async (channelId, telegram = bot.telegram) =
  */
 export const getFreeChannelLinks = async (telegram = bot.telegram) => {
   const [serviceUrl, freeUrl] = await Promise.all([
-    getPublicChannelLink(activeServiceChannelId, telegram),
-    getPublicChannelLink(activeFreeChannelId, telegram),
+    getPublicChannelLink(getActiveServiceChannelId(), telegram),
+    getPublicChannelLink(getActiveFreeChannelId(), telegram),
   ]);
 
   return { serviceUrl, freeUrl };
@@ -521,7 +485,7 @@ export const buildServiceReceiptMessage = ({ user, payment, orderId }) => {
 export const sendPaymentReceiptToServiceChannel = async (
   { user, payment, orderId },
   telegram = bot.telegram,
-  channelId = activeServiceChannelId
+  channelId = getActiveServiceChannelId()
 ) => {
   if (!channelId) {
     logger.warn('⚠️ មិនទាន់បានកំណត់ SERVICE_CHANNEL_ID — រំលងការផ្ញើ Receipt');
@@ -612,7 +576,7 @@ export const buildFreeChannelActionKeyboard = async (telegram = bot.telegram) =>
 export const postVideoToFreeChannel = async (
   { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', replyMarkup = null, captionSuffix = '' },
   telegram = bot.telegram,
-  channelId = activeFreeChannelId
+  channelId = getActiveFreeChannelId()
 ) => {
   if (!channelId) {
     logger.warn('⚠️ មិនទាន់បានកំណត់ FREE_CHANNEL_ID — រំលងការបង្ហោះ Video');
@@ -807,10 +771,10 @@ export const postVideoToTargets = async (
     }
 
     const fallbackTargets = [
-      { flag: targets?.free, role: 'FREE', name: 'NIKA Free', id: activeFreeChannelId },
-      { flag: targets?.vip, role: 'VIP', name: 'NIKA VIP', id: activeChannelId },
-      { flag: targets?.backup, role: 'BACKUP', name: 'NIKA Backup', id: activeBackupChannelId },
-      { flag: targets?.storage, role: 'STORAGE', name: 'NIKA Storage', id: activeStorageChannelId },
+      { flag: targets?.free, role: 'FREE', name: 'NIKA Free', id: getActiveFreeChannelId() },
+      { flag: targets?.vip, role: 'VIP', name: 'NIKA VIP', id: getActiveChannelId() },
+      { flag: targets?.backup, role: 'BACKUP', name: 'NIKA Backup', id: getActiveBackupChannelId() },
+      { flag: targets?.storage, role: 'STORAGE', name: 'NIKA Storage', id: getActiveStorageChannelId() },
     ];
     for (const fb of fallbackTargets) {
       if (fb.flag && !channelRows.some((c) => c.role === fb.role) && fb.id && !seenIds.has(fb.id)) {
@@ -996,17 +960,17 @@ export const getActiveVideoTargetChannels = async () => {
     }
   }
 
-  if (!rows.some((r) => r.role === 'VIP') && activeChannelId && !seen.has(activeChannelId)) {
-    seen.add(activeChannelId);
-    list.push({ name: 'NIKA VIP', role: 'VIP', channelId: activeChannelId });
+  if (!rows.some((r) => r.role === 'VIP') && getActiveChannelId() && !seen.has(getActiveChannelId())) {
+    seen.add(getActiveChannelId());
+    list.push({ name: 'NIKA VIP', role: 'VIP', channelId: getActiveChannelId() });
   }
-  if (!rows.some((r) => r.role === 'FREE') && activeFreeChannelId && !seen.has(activeFreeChannelId)) {
-    seen.add(activeFreeChannelId);
-    list.push({ name: 'NIKA Free', role: 'FREE', channelId: activeFreeChannelId });
+  if (!rows.some((r) => r.role === 'FREE') && getActiveFreeChannelId() && !seen.has(getActiveFreeChannelId())) {
+    seen.add(getActiveFreeChannelId());
+    list.push({ name: 'NIKA Free', role: 'FREE', channelId: getActiveFreeChannelId() });
   }
-  if (!rows.some((r) => r.role === 'STORAGE') && activeStorageChannelId && !seen.has(activeStorageChannelId)) {
-    seen.add(activeStorageChannelId);
-    list.push({ name: 'NIKA Storage', role: 'STORAGE', channelId: activeStorageChannelId });
+  if (!rows.some((r) => r.role === 'STORAGE') && getActiveStorageChannelId() && !seen.has(getActiveStorageChannelId())) {
+    seen.add(getActiveStorageChannelId());
+    list.push({ name: 'NIKA Storage', role: 'STORAGE', channelId: getActiveStorageChannelId() });
   }
 
   return list;
