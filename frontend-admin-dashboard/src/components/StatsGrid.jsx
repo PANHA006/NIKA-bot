@@ -1,4 +1,3 @@
-import React from 'react';
 import { formatAmount } from '../utils/dashboardHelpers.js';
 
 export default function StatsGrid({ stats }) {

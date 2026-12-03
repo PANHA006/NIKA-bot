@@ -1,4 +1,3 @@
-import React from 'react';
 import PaginationBar from './PaginationBar.jsx';
 import { formatAmount, getPaymentStatusMeta } from '../utils/dashboardHelpers.js';
 

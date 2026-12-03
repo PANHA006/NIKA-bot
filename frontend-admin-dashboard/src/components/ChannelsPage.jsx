@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiFetch, parseSafeJson } from '../api.js';
 import PaginationBar from './PaginationBar.jsx';
 

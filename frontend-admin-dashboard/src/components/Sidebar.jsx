@@ -1,4 +1,3 @@
-import React from 'react';
 import { getDbStatusColor } from '../utils/dashboardHelpers.js';
 
 export default function Sidebar({

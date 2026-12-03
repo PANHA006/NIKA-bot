@@ -1,4 +1,3 @@
-import React from 'react';
 import PaginationBar from './PaginationBar.jsx';
 import { getUserActivityStatus } from '../utils/dashboardHelpers.js';
 

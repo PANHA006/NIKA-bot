@@ -1,5 +1,3 @@
-import React from 'react';
-
 export default function PaginationBar({ pagination, onPageChange }) {
   if (!pagination || pagination.totalPages <= 1) {
     return null;

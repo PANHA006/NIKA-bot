@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { apiFetch, parseSafeJson } from '../api.js';
 import PaginationBar from './PaginationBar.jsx';
 import { buildThumbnailPayload, validateThumbnailInput } from '../utils/dashboardHelpers.js';
