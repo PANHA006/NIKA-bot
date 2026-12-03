@@ -111,7 +111,6 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
     const timestamp = Date.now();
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const orderId = `INV-${timestamp}-${randomSuffix}`;
-    const planName = planType === 'LIFETIME' ? 'VIP Lifetime ($5)' : 'VIP Monthly ($1)';
 
     // ១. កត់ត្រាព័ត៌មានបង់ប្រាក់ដំបូងក្នុង Database (Status: PENDING)
     const payment = await prisma.payment.create({

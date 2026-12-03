@@ -779,7 +779,7 @@ export const postVideoToTargets = async (
   const sentPosts = [];
 
   if (selectedRoles.length > 0) {
-    let channelRows = [];
+    let channelRows;
     try {
       channelRows = await prisma.channel.findMany({
         where: {
@@ -848,7 +848,7 @@ export const postVideoToTargets = async (
   let botFailedCount = 0;
 
   if (targets?.bot) {
-    let botUsers = [];
+    let botUsers;
     try {
       botUsers = await prisma.user.findMany({ where: { isBanned: false } });
     } catch {
@@ -975,7 +975,7 @@ export const VIDEO_TARGET_ROLES = ['VIP', 'FREE', 'BACKUP', 'STORAGE'];
  * ទាញបញ្ជី Active LIVE Channels ដែលត្រូវបង្ហោះវីដេអូ (VIP, FREE, BACKUP, STORAGE)
  */
 export const getActiveVideoTargetChannels = async () => {
-  let rows = [];
+  let rows;
   try {
     rows = await prisma.channel.findMany({
       where: { status: 'LIVE', isActive: true, role: { in: VIDEO_TARGET_ROLES } },

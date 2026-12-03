@@ -6,7 +6,6 @@ import {
   hasUsedFreeTrial,
 } from '../../services/paymentService.js';
 import { getFreeChannelLinks } from '../../services/channelService.js';
-import { mainMenuKeyboard } from '../../config/keyboards.js';
 import { paymentCommandHandler } from './payment.js';
 import { buildFreeTrialButton } from './support.js';
 import {

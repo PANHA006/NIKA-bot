@@ -2,7 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createMyChannelHandler,
-  buildNotSubscribedMessage,
   getNotSubscribedKeyboard,
   escapeHtml,
 } from '../src/handlers/commands/mychannel.js';

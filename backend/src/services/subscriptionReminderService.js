@@ -71,7 +71,7 @@ export const sendSubscriptionExpiryReminders = async ({
       );
     });
 
-  let candidates = [];
+  let candidates;
   try {
     candidates = await prisma.subscription.findMany({
       where: {
