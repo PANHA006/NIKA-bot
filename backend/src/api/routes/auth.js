@@ -5,6 +5,11 @@ import {
   verifyAdminCredentials,
 } from '../../services/authService.js';
 import { requireAdminAuth } from '../../middlewares/auth.js';
+import {
+  ADMIN_COOKIE_NAME,
+  isCookieSecure,
+  serializeCookie,
+} from '../../utils/cookies.js';
 
 const router = Router();
 
@@ -38,6 +43,17 @@ router.post('/login', (req, res) => {
   const normalizedUsername = String(username).trim();
   const { token, expiresAt } = createAdminToken(normalizedUsername);
 
+  // httpOnly cookie សម្រាប់ Dashboard (JS អានមិនបាន → កាត់បន្ថយហានិភ័យ XSS លួច token)
+  // នៅតែផ្ញើ token ក្នុង body ដើម្បីរក្សា API clients ចាស់ឱ្យដំណើរការ
+  const maxAgeSeconds = Math.max(0, Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000));
+  res.setHeader(
+    'Set-Cookie',
+    serializeCookie(ADMIN_COOKIE_NAME, token, {
+      maxAgeSeconds,
+      secure: isCookieSecure(),
+    })
+  );
+
   return res.json({
     success: true,
     token,
@@ -47,6 +63,18 @@ router.post('/login', (req, res) => {
       role: 'admin',
     },
   });
+});
+
+/**
+ * POST /api/auth/logout - លុប cookie របស់ Admin
+ * (Token ជា stateless — ការលុប cookie គឺគ្រប់គ្រាន់សម្រាប់ browser)
+ */
+router.post('/logout', (req, res) => {
+  res.setHeader(
+    'Set-Cookie',
+    serializeCookie(ADMIN_COOKIE_NAME, '', { maxAgeSeconds: 0, secure: isCookieSecure() })
+  );
+  return res.json({ success: true });
 });
 
 /**
