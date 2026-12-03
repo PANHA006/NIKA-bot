@@ -6,7 +6,7 @@
 
 ## ស្ថានភាពអនុវត្ត (ធ្វើបច្ចុប្បន្នភាព ៣ ធ្នូ ២០២៦)
 
-Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង P2 ៣/៨ បានបញ្ចប់។
+Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង P2 ៥/៨ បានបញ្ចប់។
 
 | Commit    | ការងារ                                                   | ស្ថានភាព |
 | --------- | -------------------------------------------------------- | -------- |
@@ -27,6 +27,8 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 | `9e99399` | fix(compose): healthchecks for backend + frontend        | ✅        |
 | `6d3af39` | feat(ops): DB backup script (retention + S3)             | ✅        |
 | `15927ec` | feat(payment): optional HMAC webhook signature           | ✅        |
+| `85aa8b9` | feat(ops): scheduled pg_dump backup service              | ✅        |
+| `7f3836e` | feat(db): enums for critical columns + amount precision  | ✅        |
 
 **លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ)៖**
 
@@ -36,20 +38,25 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 - Frontend build៖ ជោគជ័យ (314 KB / 88 KB gzip)
 - `docker compose config`៖ ជោគជ័យ, env ទាំងអស់ resolve បាន
 - Backup៖ សាកល្បងពិតលើ DB អភិវឌ្ឍន៍ → `backups/nika_vip_bot_db-*.sql.gz` (352 KB, ២៤ tables)
+- Backup service៖ container `nika_backup` ដំណើរការ, dump ដំបូងចូល volume `backups_data` (352 KB)
+- Migration enums៖ សាកល្បងលើ DB ច្បាប់ចម្លងជាមុន (drift = 0) រួចអនុវត្តលើ DB ពិត; `prisma migrate status` = "up to date"; ទិន្នន័យគង់វង្ស (៣ users / ៥ channels / ២ payments / ២ videos)
 - `grep error.message backend/src/api/routes/`៖ **០**
 - Working tree៖ ស្អាត
 
-### P2 ដែលនៅសល់ (៥ ចំណុច)
+### P2 ដែលនៅសល់ (៤ ចំណុច)
 
 | # | ការងារ | ហានិភ័យ | ហេតុផលដែលមិនទាន់ធ្វើ |
 | --- | --- | --- | --- |
-| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (active channel ids, cache) — ត្រូវរចនា shared-state module មុន ហើយ Bot កំពុងដំណើរការ |
+| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (active channel ids, cache) — ត្រូវរចនា shared-state module មុន |
 | 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) | 🟡 មធ្យម | ត្រូវការការផ្ទៀងផ្ទាត់ដោយភ្នែក (UI) — គ្មាន E2E test |
-| 3.3 | Prisma enums សម្រាប់ status/role/planType | 🔴 ខ្ពស់ | ត្រូវការ migration លើ DB ផលិតកម្ម ហើយ container រត់ `migrate deploy` ស្វ័យប្រវត្តិ — បើធ្លាក់ Bot មិន start |
 | 3.5 | ប្តូរ `console.log` ៣២ កន្លែង ទៅ pino | 🟡 មធ្យម | សារខ្មែរដែលអ្នកមើលក្នុង `docker logs` នឹងក្លាយជា JSON — គួរសម្រេចរឿង log shipping មុន |
 | 3.6 | Admin auth៖ httpOnly cookie + revoke | 🟠 មធ្យម-ខ្ពស់ | ត្រូវកែទាំង backend និង frontend (CSRF, credentials) — ជាការផ្លាស់ប្តូរ contract |
 
-**អនុសាសន៍លំដាប់បន្ត៖** 3.3 (បន្ទាប់ពីមាន backup ប្រចាំថ្ងៃដំណើរការ) → 3.1 → 3.2 → 3.5 → 3.6។
+**ចំណាំលើ 3.3 (enums)៖** បម្លែងតែ ៥ វាលដែលមានឥទ្ធិពលលើលុយ និងការចូលដំណើរការ (`PlanType`, `SubscriptionStatus`, `PaymentStatus`, `ChannelRole`, `ChannelStatus`)។ ចាកចេញជា String ដោយចេតនា៖ `UserState.currentState` (អាចទទួល state ពី parameter), `sendAs`, `mediaType`, `targetGroup` (មិនមាន literal កំណត់ច្បាស់)។
+
+**រកឃើញបន្ថែម៖** `payments.amount` ក្នុង DB ពិតជា **`double precision`** មិនមែន `DECIMAL(10,2)` ដូច schema — មកពី DB ត្រូវ baseline ជាមួយ init migration ដោយមិនបានរត់វា។ បានកែជា `DECIMAL(10,2)` ក្នុង migration `20261203140100` (លុយលែងជា float)។
+
+**អនុសាសន៍លំដាប់បន្ត៖** 3.1 → 3.2 → 3.5 → 3.6។
 
 **មូលហេតុពិតនៃ test flaky៖** test `episodeService` អាន DB ពិត ហើយ channel `-1005697585622` មាន status `BANNED` ក្នុង DB ម៉ាស៊ីនអភិវឌ្ឍន៍ → thread ត្រូវច្រោះចេញ។ ដោះដោយ stub `prisma.channel` ក្នុង `beforeEach` (មិនមែនបញ្ហា concurrency)។ បន្ថែម `--test-concurrency=1` ជាខែលបន្ទាប់បន្សំ។
 
