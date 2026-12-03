@@ -8,6 +8,7 @@ import { sendInviteLinkToUser } from '../../services/channelService.js';
 import { requireAdminAuth } from '../../middlewares/auth.js';
 import { timingSafeEqualStr } from '../../services/authService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
+import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 
@@ -92,7 +93,7 @@ router.post('/webhook', async (req, res) => {
     return res.json({ success: true, message: `Webhook recorded with status: ${status}` });
   } catch (error) {
     console.error('❌ Error handling payment webhook:', error);
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -122,7 +123,7 @@ router.post('/check', requireAdminAuth, async (req, res) => {
 
     return res.json(checkResult);
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -198,7 +199,7 @@ router.get('/list', requireAdminAuth, async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 

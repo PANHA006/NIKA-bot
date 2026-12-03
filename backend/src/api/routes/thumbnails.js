@@ -16,6 +16,7 @@ import {
   syncEpisodesForVideo,
 } from '../../services/episodeService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
+import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 
@@ -74,7 +75,7 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendServerError(req, res, error, { field: 'message' });
   }
 });
 
@@ -87,7 +88,7 @@ router.get('/storage-media', async (req, res) => {
     });
     return res.json({ success: true, data: items });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -186,7 +187,7 @@ router.post('/', async (req, res) => {
       postResult,
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendServerError(req, res, error, { field: 'message' });
   }
 });
 
@@ -199,7 +200,7 @@ router.get('/storage-media', async (req, res) => {
     });
     return res.json({ success: true, data: items });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -254,7 +255,7 @@ router.put('/:id', async (req, res) => {
       telegramSync,
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -268,8 +269,7 @@ router.post('/:id/repost-missing', async (req, res) => {
     const result = await repostVideoToMissingChannels(id);
     return res.json({ success: true, result });
   } catch (error) {
-    const status = Number(error.statusCode) || 500;
-    return res.status(status).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -283,7 +283,7 @@ router.post('/:id/episodes/post-comments', async (req, res) => {
     const result = await postPendingEpisodesToDiscussion(id);
     return res.json({ success: true, result });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -300,7 +300,7 @@ router.delete('/:id/episodes/:epId', async (req, res) => {
     });
     return res.json({ success: true });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -320,7 +320,7 @@ router.delete('/:id', async (req, res) => {
     await prisma.videoThumbnail.delete({ where: { id } });
     return res.json({ success: true, message: 'បានលុប Video Thumbnail ជោគជ័យ', telegramSync });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 

@@ -13,6 +13,7 @@ import {
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
+import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP', 'STORAGE']);
@@ -93,7 +94,7 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -162,7 +163,7 @@ router.post('/', async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -216,7 +217,7 @@ router.put('/:id', async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -236,7 +237,7 @@ router.delete('/:id', async (req, res) => {
     await prisma.channel.delete({ where: { id } });
     return res.json({ success: true, message: 'បានលុប Channel ជោគជ័យ' });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -301,7 +302,7 @@ router.post('/:id/check', async (req, res) => {
       message: checkMessage,
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -345,7 +346,7 @@ router.post('/:id/sync-videos', async (req, res) => {
       message: `បានបង្ហោះវីដេអូ ${result.postedCount}/${result.totalMissing} ទៅ ${ch.name} ជោគជ័យ`,
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -385,7 +386,7 @@ router.post('/recover', async (req, res) => {
       data: { ...result, videoSyncQueued },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 

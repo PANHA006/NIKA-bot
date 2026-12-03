@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
+import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 
@@ -69,7 +70,7 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendServerError(req, res, error, { field: 'message' });
   }
 });
 

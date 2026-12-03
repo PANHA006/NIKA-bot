@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
+import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -69,7 +70,7 @@ router.get('/', async (req, res) => {
       pagination: buildPaginationMeta(page, limit, total),
     });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendServerError(req, res, error, { field: 'message' });
   }
 });
 
@@ -89,7 +90,7 @@ router.get('/:id', async (req, res) => {
     }
     res.json({ success: true, data: user });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    sendServerError(req, res, error, { field: 'message' });
   }
 });
 
@@ -147,7 +148,7 @@ router.post('/', async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -209,7 +210,7 @@ router.put('/:id', async (req, res) => {
 
     return res.json({ success: true, data: updated });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
@@ -227,7 +228,7 @@ router.delete('/:id', async (req, res) => {
     await prisma.user.delete({ where: { id: userId } });
     return res.json({ success: true, message: 'បានលុប User ជោគជ័យ' });
   } catch (error) {
-    return res.status(500).json({ success: false, error: error.message });
+    return sendServerError(req, res, error);
   }
 });
 
