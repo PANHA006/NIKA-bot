@@ -29,6 +29,7 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 | `15927ec` | feat(payment): optional HMAC webhook signature           | ✅        |
 | `85aa8b9` | feat(ops): scheduled pg_dump backup service              | ✅        |
 | `7f3836e` | feat(db): enums for critical columns + amount precision  | ✅        |
+| `26391b0` | fix(bot): launch មិន await + health រាយការណ៍ bot ត្រឹមត្រូវ | ✅        |
 
 **លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ)៖**
 
@@ -55,6 +56,13 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 **ចំណាំលើ 3.3 (enums)៖** បម្លែងតែ ៥ វាលដែលមានឥទ្ធិពលលើលុយ និងការចូលដំណើរការ (`PlanType`, `SubscriptionStatus`, `PaymentStatus`, `ChannelRole`, `ChannelStatus`)។ ចាកចេញជា String ដោយចេតនា៖ `UserState.currentState` (អាចទទួល state ពី parameter), `sendAs`, `mediaType`, `targetGroup` (មិនមាន literal កំណត់ច្បាស់)។
 
 **រកឃើញបន្ថែម៖** `payments.amount` ក្នុង DB ពិតជា **`double precision`** មិនមែន `DECIMAL(10,2)` ដូច schema — មកពី DB ត្រូវ baseline ជាមួយ init migration ដោយមិនបានរត់វា។ បានកែជា `DECIMAL(10,2)` ក្នុង migration `20261203140100` (លុយលែងជា float)។
+
+**រកឃើញបន្ថែម (ពេល rebuild stack)៖**
+
+1. `await bot.launch()` — Telegraf 4 ប្រើ long-polling loop ដែល **មិន resolve** ដូច្នេះ log "Bot ដំណើរការជោគជ័យ" មិនដែលពុះឡើយ (កូដក្រោយ launch នឹងមិនដំណើរការ)។ កែដោយ `getMe()` រួច `bot.launch().catch(...)` ដោយមិន await។
+2. `/api/health` រាយការណ៍ `bot: not_ready` ខុស ព្រោះអាន `bot.telegram.botInfo` តែ Telegraf ដាក់នៅ `bot.botInfo`។ កែហើយ — ឥឡូវ `bot: ok: @nika_plus_bot`។
+
+**ស្ថានភាព stack ក្រោយ rebuild៖** `docker compose up -d --build backend` → container **healthy**, `prisma migrate deploy` = "No pending migrations", API :5000, job queue 2 workers, Bot @nika_plus_bot កំពុង polling។
 
 **អនុសាសន៍លំដាប់បន្ត៖** 3.1 → 3.2 → 3.5 → 3.6។
 
