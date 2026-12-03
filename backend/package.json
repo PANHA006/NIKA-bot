@@ -31,5 +31,8 @@
     "eslint": "^9.39.5",
     "globals": "^17.15.0",
     "prisma": "^6.4.1"
+  },
+  "optionalDependencies": {
+    "pino-pretty": "^13.2.0"
   }
 }

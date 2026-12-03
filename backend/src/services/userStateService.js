@@ -1,4 +1,6 @@
 import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
+
 
 /**
  * បង្កើត UserState Service ដោយអនុញ្ញាតឱ្យ inject Prisma client សម្រាប់ unit testing
@@ -34,7 +36,7 @@ export const createUserStateService = (db = prisma) => {
         update: updateData,
       });
     } catch (error) {
-      console.error('❌ Error upserting user state:', error.message);
+      logger.error({ error: error.message }, '❌ Error upserting user state:');
       return null;
     }
   };
@@ -47,7 +49,7 @@ export const createUserStateService = (db = prisma) => {
         where: { userId },
       });
     } catch (error) {
-      console.error('❌ Error fetching user state:', error.message);
+      logger.error({ error: error.message }, '❌ Error fetching user state:');
       return null;
     }
   };

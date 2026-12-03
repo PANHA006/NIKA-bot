@@ -1,3 +1,5 @@
+import { logger } from './logger.js';
+
 /**
  * ពិនិត្យថាតើសារជា Join/Leave Service Message នៅក្នុង Group/Supergroup ឬអត់
  */
@@ -25,7 +27,7 @@ export const handleGroupServiceMessage = async (ctx) => {
   try {
     await ctx.deleteMessage();
   } catch (error) {
-    console.warn(`⚠️ មិនអាចលុបសារ Join/Leave ក្នុង ${ctx.chat?.id}:`, error.message);
+    logger.warn({ chatId: ctx.chat?.id, error: error.message }, '⚠️ មិនអាចលុបសារ Join/Leave');
   }
   return true;
 };

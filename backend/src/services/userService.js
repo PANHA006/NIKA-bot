@@ -1,4 +1,6 @@
 import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
+
 
 /**
  * ស្វែងរក ឬរក្សាទុក User ចូលក្នុង PostgreSQL Database
@@ -42,10 +44,10 @@ export const findOrCreateUser = async (from) => {
       },
     });
 
-    console.log(`🎉 បានរក្សាទុក User ថ្មីក្នុង Database: ${name} (@${username || 'N/A'}) [ID: ${telegramId}]`);
+    logger.info({ name, username: username || null, telegramId }, '🎉 បានរក្សាទុក User ថ្មីក្នុង Database');
     return { user: newUser, isNew: true };
   } catch (error) {
-    console.error('❌ មានបញ្ហាក្នុងការរក្សាទុកទិន្នន័យ User ទៅកាន់ Database:', error.message);
+    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការរក្សាទុកទិន្នន័យ User ទៅកាន់ Database:');
     return { user: null, isNew: false };
   }
 };

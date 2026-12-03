@@ -1,4 +1,6 @@
 import { PgBoss } from 'pg-boss';
+import { logger } from '../utils/logger.js';
+
 
 /**
  * Background Job Queue (pg-boss) — ប្រើ PostgreSQL ដែលមានស្រាប់
@@ -39,19 +41,19 @@ export const startJobQueue = async ({
   if (state.starting) return state.starting;
 
   if (!isEnabled()) {
-    console.warn('⚠️ JOB_QUEUE_ENABLED=false — ប្រព័ន្ធនឹងផ្ញើសារបែប Synchronous');
+    logger.warn('⚠️ JOB_QUEUE_ENABLED=false — ប្រព័ន្ធនឹងផ្ញើសារបែប Synchronous');
     return null;
   }
 
   if (!connectionString) {
-    console.warn('⚠️ គ្មាន DATABASE_URL — មិនអាចចាប់ផ្ដើម Job queue បានទេ');
+    logger.warn('⚠️ គ្មាន DATABASE_URL — មិនអាចចាប់ផ្ដើម Job queue បានទេ');
     return null;
   }
 
   state.starting = (async () => {
     try {
       const boss = bossFactory({ connectionString, schema: 'pgboss' });
-      boss.on('error', (error) => console.error('❌ pg-boss error:', error.message));
+      boss.on('error', (error) => logger.error({ error: error.message }, '❌ pg-boss error:'));
 
       await boss.start();
       await boss.createQueue(VIDEO_POST_QUEUE);
@@ -59,10 +61,10 @@ export const startJobQueue = async ({
 
       state.boss = boss;
       state.ready = true;
-      console.log('🧵 Job Queue (pg-boss) ដំណើរការរួចរាល់');
+      logger.info('🧵 Job Queue (pg-boss) ដំណើរការរួចរាល់');
       return boss;
     } catch (error) {
-      console.error('⚠️ មិនអាចចាប់ផ្ដើម Job Queue បានទេ:', error.message);
+      logger.error({ error: error.message }, '⚠️ មិនអាចចាប់ផ្ដើម Job Queue បានទេ:');
       state.boss = null;
       state.ready = false;
       return null;
@@ -102,10 +104,10 @@ export const registerJobWorkers = async ({ onVideoPost, onChannelSync } = {}) =>
       state.workerIds.push(id);
     }
 
-    console.log('👷 Job Workers ចុះឈ្មោះរួចរាល់');
+    logger.info('👷 Job Workers ចុះឈ្មោះរួចរាល់');
     return true;
   } catch (error) {
-    console.error('❌ មិនអាចចុះឈ្មោះ Job Worker បានទេ:', error.message);
+    logger.error({ error: error.message }, '❌ មិនអាចចុះឈ្មោះ Job Worker បានទេ:');
     return false;
   }
 };
@@ -131,9 +133,9 @@ export const stopJobQueue = async () => {
   if (!state.boss) return;
   try {
     await state.boss.stop({ graceful: true, wait: true });
-    console.log('🧵 Job Queue បានបិទដោយសុវត្ថិភាព');
+    logger.info('🧵 Job Queue បានបិទដោយសុវត្ថិភាព');
   } catch (error) {
-    console.warn('⚠️ មិនអាចបិទ Job Queue បានទេ:', error.message);
+    logger.warn({ error: error.message }, '⚠️ មិនអាចបិទ Job Queue បានទេ:');
   } finally {
     state.boss = null;
     state.ready = false;

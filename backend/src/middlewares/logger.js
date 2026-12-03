@@ -1,3 +1,5 @@
+import { logger } from '../utils/logger.js';
+
 /**
  * Logger Middleware - កត់ត្រាព័ត៌មានរាល់ពេលមាន User ផ្ញើសារ ឬបញ្ជាមកកាន់ Bot
  */
@@ -8,10 +10,10 @@ export const loggerMiddleware = async (ctx, next) => {
   const messageType = ctx.updateType;
   const text = ctx.message?.text || ctx.callbackQuery?.data || '(Non-text interaction)';
 
-  console.log(`[${new Date().toLocaleTimeString()}] 📩 [${username}] (${messageType}): ${text}`);
+  logger.info({ username, messageType, text }, '📩 សារថ្មីពីអ្នកប្រើ');
 
   await next();
 
   const ms = Date.now() - start;
-  console.log(`[${new Date().toLocaleTimeString()}] ⚡ ឆ្លើយតបទៅកាន់ [${username}] រយៈពេល ${ms}ms`);
+  logger.info({ username, durationMs: ms }, '⚡ ឆ្លើយតបរួចរាល់');
 };

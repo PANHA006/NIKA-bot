@@ -14,6 +14,7 @@ import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { getJobQueueState } from '../services/jobQueue.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * F21 — Strict CORS in production.
@@ -102,7 +103,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   if (trustProxy && trustProxy.toLowerCase() !== 'true' && trustProxy.toLowerCase() !== 'false') {
     app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   } else if (trustProxy.toLowerCase() === 'true') {
-    console.warn(
+    logger.warn(
       '⚠️ TRUST_PROXY=true មិនត្រូវបានទទួលយកទេ (អនុញ្ញាតឱ្យក្លែង IP)។ សូមកំណត់ជាចំនួន hop ដូចជា 1។'
     );
   }
@@ -205,7 +206,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   app.use((err, req, res, next) => {
     const status = Number(err.status || err.statusCode) || 500;
     if (req.log) req.log.error({ err }, 'Unhandled API error');
-    else console.error('❌ Unhandled API error:', err.message);
+    else logger.error({ err }, '❌ Unhandled API error');
 
     res.status(status).json({
       success: false,
@@ -220,6 +221,6 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
 export const startApiServer = (port = process.env.PORT || 5000) => {
   const app = createApiApp();
   return app.listen(port, () => {
-    console.log(`🌐 Admin REST API Server កំពុងដំណើរការលើ http://localhost:${port}`);
+    logger.info({ port }, '🌐 Admin REST API Server កំពុងដំណើរការ');
   });
 };

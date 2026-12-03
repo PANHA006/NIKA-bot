@@ -1,3 +1,5 @@
+import { logger } from './logger.js';
+
 /**
  * ឆ្លើយតបកំហុស API ដោយមិនលាក់ព័ត៌មានខាងក្នុង (stack, ឈ្មោះ table, query) នៅ production។
  *
@@ -15,7 +17,7 @@ export const sendServerError = (req, res, error, { field = 'error', message } = 
   if (req?.log) {
     req.log.error({ err: error }, 'API route error');
   } else {
-    console.error('❌ API route error:', error?.message || error);
+    logger.error({ err: error }, '❌ API route error');
   }
 
   const isProd = process.env.NODE_ENV === 'production';

@@ -14,6 +14,8 @@ import {
 import { jobQueue } from '../../services/jobQueue.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
+import { logger } from '../../utils/logger.js';
+
 
 const router = Router();
 const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP', 'STORAGE']);
@@ -373,7 +375,7 @@ router.post('/recover', async (req, res) => {
         repostMissingVideosToChannel({
           channelId: result.newChannelId,
           role: result.role,
-        }).catch((err) => console.warn('⚠️ Background video repost failed:', err.message));
+        }).catch((err) => logger.warn({ error: err.message }, '⚠️ Background video repost failed:'));
       }
     }
 

@@ -4,6 +4,8 @@ import { bot } from '../config/bot.js';
 import { sendInviteLinkToUser } from './channelService.js';
 import { findOrCreateUser } from './userService.js';
 import { upsertUserState } from './userStateService.js';
+import { logger } from '../utils/logger.js';
+
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
 const GATEWAY_ACCOUNT_ID = process.env.GATEWAY_ACCOUNT_ID || 'lorn_davit@bkrt';
@@ -131,7 +133,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
 
     // ២. ហៅ Payment Gateway API ផ្លូវការ (/api/v1/khqr/generate)
     try {
-      console.log(`🔄 កំពុងបង្កើត KHQR តាមរយៈ Gateway API (${orderId}, $${amount})...`);
+      logger.info({ orderId, amount }, '🔄 កំពុងបង្កើត KHQR តាមរយៈ Gateway API ({orderId}, ${amount})...');
       const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
         method: 'POST',
         headers: {
@@ -155,12 +157,12 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         qrImage = data.qrImage || data.qrDataUrl;
         qrString = data.qrString || data.qr;
         deeplink = data.deeplink;
-        console.log(`✅ Gateway KHQR បង្កើតជោគជ័យ! MD5: ${md5}, Deeplink: ${deeplink ? 'មាន' : 'គ្មាន'}`);
+        logger.info({ md5, hasDeeplink: Boolean(deeplink) }, '✅ Gateway KHQR បង្កើតជោគជ័យ');
       } else {
-        console.warn(`⚠️ Gateway API returned HTTP ${response.status}`);
+        logger.warn({ response_status: response.status }, '⚠️ Gateway API returned HTTP {response_status}');
       }
     } catch (apiErr) {
-      console.warn('⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ:', apiErr.message);
+      logger.warn({ apiErr_message: apiErr.message }, '⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ:');
     }
 
     // ❌ បើ Gateway មិនផ្ដល់ QR ពិត ➜ បដិសេធ (ហាមបង្កើត QR ក្លែងក្លាយដែលស្កេនមិនបាន)
@@ -170,9 +172,9 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
           where: { id: payment.id },
           data: { status: 'FAILED' },
         })
-        .catch((err) => console.warn('⚠️ មិនអាចកត់ត្រា Payment ជា FAILED:', err.message));
+        .catch((err) => logger.warn({ error: err.message }, '⚠️ មិនអាចកត់ត្រា Payment ជា FAILED:'));
 
-      console.error(`❌ Gateway មិនផ្ដល់ KHQR សម្រាប់ ${orderId} — បដិសេធវិក្កយបត្រ`);
+      logger.error({ orderId }, '❌ Gateway មិនផ្ដល់ KHQR សម្រាប់ {orderId} — បដិសេធវិក្កយបត្រ');
       return {
         success: false,
         errorCode: 'PAYMENT_GATEWAY_UNAVAILABLE',
@@ -206,7 +208,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
       deeplink,
     };
   } catch (error) {
-    console.error('❌ Error creating payment invoice:', error);
+    logger.error({ err: error }, '❌ Error creating payment invoice:');
     return { success: false, error: error.message };
   }
 };
@@ -238,7 +240,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
     if (md5 && !md5.startsWith('TXN-')) {
       try {
-        console.log(`🔍 កំពុងផ្ទៀងផ្ទាត់លើ NBC Ledger តាមរយៈ Gateway (/api/v1/check/${md5})...`);
+        logger.info({ md5 }, '🔍 កំពុងផ្ទៀងផ្ទាត់លើ NBC Ledger តាមរយៈ Gateway (/api/v1/check/{md5})...');
         const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`);
         
         if (response.ok) {
@@ -246,13 +248,13 @@ export const checkGatewayPaymentStatus = async (orderId) => {
           // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
           if (status.responseCode === 0) {
             isPaid = true;
-            console.log(`🎉 ការទូទាត់ត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យលើ NBC Ledger! MD5: ${md5}`);
+            logger.info({ md5 }, '🎉 ការទូទាត់ត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យលើ NBC Ledger! MD5: {md5}');
           } else {
-            console.log(`⏳ ស្ថានភាពបង់ប្រាក់៖ ${status.responseMessage || 'រង់ចាំផ្ទេរប្រាក់'}`);
+            logger.info({ statusMessage: status.responseMessage || 'រង់ចាំផ្ទេរប្រាក់' }, '⏳ ស្ថានភាពបង់ប្រាក់');
           }
         }
       } catch (err) {
-        console.warn('⚠️ មិនអាច Check Gateway API បានទេ:', err.message);
+        logger.warn({ error: err.message }, '⚠️ មិនអាច Check Gateway API បានទេ:');
       }
     }
 
@@ -264,7 +266,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       transactionRef: md5,
     };
   } catch (error) {
-    console.error('❌ Error checking payment status:', error);
+    logger.error({ err: error }, '❌ Error checking payment status:');
     return { success: false, paid: false, status: 'ERROR', error: error.message };
   }
 };
@@ -307,9 +309,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
           orderBy: { createdAt: 'desc' },
         });
 
-        console.log(
-          `ℹ️ Payment ${orderId} ត្រូវបាន Activate រួចហើយ — រំលងការបន្ថែមសុពលភាព (idempotent)`
-        );
+        logger.info({ orderId }, 'ℹ️ Payment {orderId} ត្រូវបាន Activate រួចហើយ — រំលងការបន្ថែមសុពលភាព (idempotent)');
 
         return {
           success: true,
@@ -377,10 +377,10 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
       });
     }
 
-    console.log(`✅ សមាជិកភាពត្រូវបាន Activate ដោយជោគជ័យសម្រាប់ User ID: ${payment.userId} (${payment.planType})`);
+    logger.info({ payment_userId: payment.userId, payment_planType: payment.planType }, '✅ សមាជិកភាពត្រូវបាន Activate ដោយជោគជ័យសម្រាប់ User ID: {payment_userId} ({payment_planType})');
     return { success: true, alreadyProcessed: false, payment: updatedPayment, subscription };
   } catch (error) {
-    console.error('❌ Error activating subscription:', error);
+    logger.error({ err: error }, '❌ Error activating subscription:');
     return { success: false, error: error.message };
   }
 };
@@ -425,7 +425,7 @@ export const checkUserActiveSubscription = async (telegramId) => {
 
     return { hasAccess: false, planType: sub.planType, isExpired: true };
   } catch (error) {
-    console.error('❌ Error checking user subscription:', error);
+    logger.error({ err: error }, '❌ Error checking user subscription:');
     return { hasAccess: false };
   }
 };
@@ -514,7 +514,7 @@ export const expireSubscriptions = async ({
 
     const expiredCount = result.count ?? 0;
     if (expiredCount > 0) {
-      console.log(`⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន ${expiredCount} ជា EXPIRED`);
+      logger.info({ expiredCount }, '⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន {expiredCount} ជា EXPIRED');
     }
 
     if (Array.isArray(expiredSubs) && expiredSubs.length > 0) {
@@ -533,7 +533,7 @@ export const expireSubscriptions = async ({
 
     return { expiredCount };
   } catch (error) {
-    console.error('❌ Error expiring subscriptions:', error.message);
+    logger.error({ error: error.message }, '❌ Error expiring subscriptions:');
     return { expiredCount: 0 };
   }
 };
@@ -561,7 +561,7 @@ export const hasUsedFreeTrial = async (telegramId) => {
     const trial = user?.subscriptions?.[0] || null;
     return { used: Boolean(trial), trial };
   } catch (error) {
-    console.warn('⚠️ មិនអាចពិនិត្យប្រវត្តិ Free Trial បានទេ:', error.message);
+    logger.warn({ error: error.message }, '⚠️ មិនអាចពិនិត្យប្រវត្តិ Free Trial បានទេ:');
     return { used: false, trial: null };
   }
 };
@@ -633,7 +633,7 @@ export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegr
       if (ch.discussionChatId) chatIds.add(String(ch.discussionChatId));
     }
   } catch (err) {
-    console.warn('⚠️ មិនអាចទាញបញ្ជី VIP Channels សម្រាប់ដក User:', err.message);
+    logger.warn({ error: err.message }, '⚠️ មិនអាចទាញបញ្ជី VIP Channels សម្រាប់ដក User:');
   }
 
   if (chatIds.size === 0 && process.env.CHANNEL_ID) {
@@ -648,7 +648,7 @@ export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegr
       await telegram.unbanChatMember(chatId, numericUserId, { only_if_banned: true });
       removedChats += 1;
     } catch (err) {
-      console.warn(`⚠️ មិនអាចដក User ${telegramId} ចេញពី ${chatId}:`, err.message);
+      logger.warn({ telegramId, chatId, error: err.message }, '⚠️ មិនអាចដក User {telegramId} ចេញពី {chatId}:');
     }
   }
 
@@ -696,12 +696,10 @@ export const expireFreeTrials = async ({
         `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីទិញកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត) និងចូលទស្សនាបន្ត!`,
     });
 
-    console.log(
-      `⏰ បានបិទ Free Trial ផុតកំណត់ ${expiredTrials.length} និងដកចេញពី VIP ${removedCount} នាក់`
-    );
+    logger.info({ expiredCount: expiredTrials.length, removedCount }, '⏰ បានបិទ Free Trial ផុតកំណត់ និងដកចេញពី VIP');
     return { expiredCount: expiredTrials.length, removedCount };
   } catch (error) {
-    console.error('❌ Error expiring free trials:', error.message);
+    logger.error({ error: error.message }, '❌ Error expiring free trials:');
     return { expiredCount: 0, removedCount: 0 };
   }
 };
@@ -728,7 +726,7 @@ export const sendPaymentFailedNotification = async (telegramId, payment) => {
       ]),
     });
   } catch (err) {
-    console.warn(`⚠️ មិនអាចផ្ញើដំណឹង Payment Failed ទៅ ${telegramId}:`, err.message);
+    logger.warn({ telegramId, error: err.message }, '⚠️ មិនអាចផ្ញើដំណឹង Payment Failed ទៅ {telegramId}:');
   }
 };
 
@@ -812,7 +810,7 @@ export const cleanupExpiredPayments = async ({
     });
     deletedCount = deleteResult?.count ?? 0;
   } catch (error) {
-    console.error('❌ Error cleaning up expired payments:', error.message);
+    logger.error({ error: error.message }, '❌ Error cleaning up expired payments:');
   }
 
   return { expiredCount, deletedCount };

@@ -16,6 +16,8 @@ import {
 } from '../../services/channelService.js';
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
 import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
+import { logger } from '../../utils/logger.js';
+
 
 /**
  * Handle /payment command & view plans
@@ -251,7 +253,7 @@ export const createSelectPlanHandler = ({
           ...keyboard,
         });
       } catch (err) {
-        console.error('Error replying with QR Card photo:', err);
+        logger.error({ err }, 'Error replying with QR Card photo:');
         await ctx.reply(
           caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
           {

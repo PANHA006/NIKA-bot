@@ -1,5 +1,7 @@
 import { Telegraf } from 'telegraf';
 import dotenv from 'dotenv';
+import { logger } from '../utils/logger.js';
+
 
 dotenv.config();
 
@@ -9,8 +11,8 @@ const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TE
 // F24 — បើគ្មាន BOT_TOKEN ក្នុង production ត្រូវឈប់ភ្លាម ជំនួសការរត់ដោយ Token ក្លែងក្លាយ
 // (Token ក្លែងក្លាយធ្វើឱ្យ Bot មិនដំណើរការ ប៉ុន្តែ API នៅ accept request — ពិបាករកមូលហេតុ)
 if (!botToken || botToken === 'your_telegram_bot_token_here') {
-  console.error('\x1b[31m%s\x1b[0m', '❌ ERROR: BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុងឯកសារ .env នៅឡើយទេ!');
-  console.error('សូមបើកឯកសារ .env រួចដាក់ Token ដែលទទួលបានពី @BotFather។\n');
+  logger.fatal('❌ ERROR: BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុងឯកសារ .env នៅឡើយទេ!');
+  logger.error('សូមបើកឯកសារ .env រួចដាក់ Token ដែលទទួលបានពី @BotFather។');
 
   if (!isTestEnv) {
     process.exit(1);

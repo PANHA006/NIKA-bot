@@ -2,6 +2,8 @@ import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
+import { logger } from '../utils/logger.js';
+
 
 /**
  * F19 — ការរំលឹកផុតកំណត់សមាជិកភាព (Subscription Expiry Reminders)
@@ -84,7 +86,7 @@ export const sendSubscriptionExpiryReminders = async ({
       include: { user: { select: { id: true, telegramId: true, name: true } } },
     });
   } catch (error) {
-    console.error('❌ មិនអាចរក Subscription ជិតផុតកំណត់បានទេ:', error.message);
+    logger.error({ error: error.message }, '❌ មិនអាចរក Subscription ជិតផុតកំណត់បានទេ:');
     return { candidates: 0, sentCount: 0, failedCount: 0 };
   }
 
@@ -107,12 +109,12 @@ export const sendSubscriptionExpiryReminders = async ({
         .catch(() => {});
     } catch (error) {
       failedCount += 1;
-      console.warn(`⚠️ មិនអាចផ្ញើការរំលឹកទៅ ${sub.user.telegramId}:`, error.message);
+      logger.warn({ sub_user_telegramId: sub.user.telegramId, error: error.message }, '⚠️ មិនអាចផ្ញើការរំលឹកទៅ {sub_user_telegramId}:');
     }
   }
 
   if (sentCount > 0 || failedCount > 0) {
-    console.log(`🔔 ការរំលឹកផុតកំណត់៖ ផ្ញើ ${sentCount} ជោគជ័យ, ${failedCount} បរាជ័យ (${candidates.length} គោលដៅ)`);
+    logger.info({ sentCount, failedCount, candidateCount: candidates.length }, '🔔 ការរំលឹកផុតកំណត់បានបញ្ចប់');
   }
 
   return { candidates: candidates.length, sentCount, failedCount };
@@ -144,7 +146,7 @@ export const startExpiryReminderCron = ({ hour = 9 } = {}) => {
       try {
         await sendSubscriptionExpiryReminders();
       } catch (error) {
-        console.error('❌ Expiry reminder cron failed:', error.message);
+        logger.error({ error: error.message }, '❌ Expiry reminder cron failed:');
       }
       scheduleNext();
     }, delay);
@@ -152,7 +154,7 @@ export const startExpiryReminderCron = ({ hour = 9 } = {}) => {
   };
 
   scheduleNext();
-  console.log(`🔔 Expiry reminder cron កំណត់រត់រាល់ថ្ងៃ ម៉ោង ${hour}:00`);
+  logger.info({ hour }, '🔔 Expiry reminder cron កំណត់រត់រាល់ថ្ងៃ ម៉ោង {hour}:00');
   return () => {
     if (timer) clearTimeout(timer);
   };

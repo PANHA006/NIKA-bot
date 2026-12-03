@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { logger } from '../utils/logger.js';
+
 
 const sha256Hex = (data) => crypto.createHash('sha256').update(data).digest('hex');
 
@@ -124,7 +126,7 @@ export const uploadDataUrlToObjectStorage = async (
     });
 
     if (!res.ok) {
-      console.warn(`⚠️ Object storage upload failed (${res.status}) — fallback to original value`);
+      logger.warn({ res_status: res.status }, '⚠️ Object storage upload failed ({res_status}) — fallback to original value');
       return { uploaded: false, url: value };
     }
 
@@ -135,7 +137,7 @@ export const uploadDataUrlToObjectStorage = async (
       key,
     };
   } catch (error) {
-    console.warn('⚠️ Object storage upload error — fallback to original value:', error.message);
+    logger.warn({ error: error.message }, '⚠️ Object storage upload error — fallback to original value:');
     return { uploaded: false, url: value };
   }
 };

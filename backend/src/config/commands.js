@@ -1,3 +1,5 @@
+import { logger } from '../utils/logger.js';
+
 /**
  * បញ្ជី Commands សម្រាប់បង្ហាញលើ Telegram Bot Menu Button
  * ចំណាំ៖ Telegram Bot API អនុញ្ញាតតែអក្សរតូច លេខ និងសញ្ញា underscore (_) ប៉ុណ្ណោះ
@@ -19,8 +21,8 @@ export const BOT_COMMANDS = [
 export const registerBotMenuCommands = async (bot) => {
   try {
     await bot.telegram.setMyCommands(BOT_COMMANDS);
-    console.log('✅ បានចុះឈ្មោះ Bot Commands Menu ទៅកាន់ Telegram ដោយជោគជ័យ!');
+    logger.info('✅ បានចុះឈ្មោះ Bot Commands Menu ទៅកាន់ Telegram ដោយជោគជ័យ!');
   } catch (error) {
-    console.warn('⚠️ មិនអាចចុះឈ្មោះ Bot Commands Menu បានទេ (សូមពិនិត្យមើល Token):', error.message);
+    logger.warn({ error: error.message }, '⚠️ មិនអាចចុះឈ្មោះ Bot Commands Menu បានទេ (សូមពិនិត្យមើល Token):');
   }
 };

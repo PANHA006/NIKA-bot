@@ -1,4 +1,6 @@
 import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
+
 
 /**
  * បញ្ចូលទិន្នន័យ Video Thumbnail ថ្មីចូលទៅក្នុង Database
@@ -17,10 +19,10 @@ export const createVideoThumbnail = async ({ videoTitle, videoThumbnail, descrip
         description,
       },
     });
-    console.log(`✅ បានរក្សាទុក Video Thumbnail ថ្មី: "${videoTitle}" [ID: ${record.id}]`);
+    logger.info({ videoTitle, record_id: record.id }, '✅ បានរក្សាទុក Video Thumbnail ថ្មី: "{videoTitle}" [ID: {record_id}]');
     return record;
   } catch (error) {
-    console.error('❌ មានបញ្ហាក្នុងការរក្សាទុក Video Thumbnail:', error.message);
+    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការរក្សាទុក Video Thumbnail:');
     throw error;
   }
 };
@@ -36,7 +38,7 @@ export const getVideoThumbnailById = async (id) => {
       where: { id: Number(id) },
     });
   } catch (error) {
-    console.error(`❌ មានបញ្ហាក្នុងការទាញយក Video Thumbnail ID ${id}:`, error.message);
+    logger.error({ id, error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយក Video Thumbnail ID {id}:');
     return null;
   }
 };
@@ -53,7 +55,7 @@ export const getRecentVideoThumbnails = async (limit = 10) => {
       take: limit,
     });
   } catch (error) {
-    console.error('❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails:', error.message);
+    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails:');
     return [];
   }
 };
@@ -77,7 +79,7 @@ export const getPaginatedVideoThumbnails = async ({ page = 1, limit = 10 } = {})
 
     return { items, total, page: safePage, totalPages };
   } catch (error) {
-    console.error('❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails (paginated):', error.message);
+    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails (paginated):');
     return { items: [], total: 0, page: 1, totalPages: 1 };
   }
 };

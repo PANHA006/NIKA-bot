@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { Resvg } from '@resvg/resvg-js';
+import { logger } from '../utils/logger.js';
+
 
 const CANDIDATE_FONT_PATHS = [
   'C:\\Windows\\Fonts\\arial.ttf',
@@ -116,7 +118,7 @@ export const generateKhqrCardBuffer = ({
     const pngData = resvg.render();
     return pngData.asPng();
   } catch (err) {
-    console.error('❌ Error generating KHQR Card with resvg:', err);
+    logger.error({ err }, '❌ Error generating KHQR Card with resvg:');
     const base64Clean = qrBase64.replace(/^data:image\/\w+;base64,/, '');
     return Buffer.from(base64Clean, 'base64');
   }

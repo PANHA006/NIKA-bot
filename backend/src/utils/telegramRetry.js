@@ -1,3 +1,5 @@
+import { logger } from './logger.js';
+
 /**
  * ឧបករណ៍ជំនួយសម្រាប់ហៅ Telegram API ដោយដោះស្រាយ Rate Limit (HTTP 429)
  * Telegram ផ្ញើ error_code 429 ជាមួយ parameters.retry_after (វិនាទី)។
@@ -49,7 +51,7 @@ export const withTelegramRetry = async (
       }
 
       const waitMs = Math.min(retryAfter * 1000, maxWaitMs);
-      console.warn(`⏳ Telegram 429 — រង់ចាំ ${Math.round(waitMs / 1000)}s រួចព្យាយាមម្ដងទៀត (${attempt}/${maxAttempts - 1})`);
+      logger.warn({ waitSeconds: Math.round(waitMs / 1000), attempt, maxAttempts: maxAttempts - 1 }, '⏳ Telegram 429 — រង់ចាំ រួចព្យាយាមម្ដងទៀត');
       await sleepImpl(waitMs);
     }
   }

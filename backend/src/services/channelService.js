@@ -2,6 +2,8 @@ import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
+import { logger } from '../utils/logger.js';
+
 import {
   applyCommentOnlyGroupPermissions,
   isContentProtectionEnabled,
@@ -89,7 +91,7 @@ export const maskText = (value, visibleStart = 2, visibleEnd = 0) => {
  */
 export const setActiveChannelId = (newChannelId) => {
   activeChannelId = newChannelId;
-  console.log(`📢 Channel ID ត្រូវបានផ្លាស់ប្ដូរទៅកាន់៖ ${newChannelId}`);
+  logger.info({ newChannelId }, '📢 Channel ID ត្រូវបានផ្លាស់ប្ដូរទៅកាន់៖ {newChannelId}');
 };
 
 export const getActiveChannelId = () => activeChannelId;
@@ -190,7 +192,7 @@ export const seedDefaultChannelsIfEmpty = async () => {
       });
     }
   } catch (err) {
-    console.warn('⚠️ Could not seed default channels:', err.message);
+    logger.warn({ error: err.message }, '⚠️ Could not seed default channels:');
   }
 };
 
@@ -214,7 +216,7 @@ export const loadActiveChannelsFromDb = async () => {
       }
     }
   } catch (err) {
-    console.warn('⚠️ Could not load active channels from DB:', err.message);
+    logger.warn({ error: err.message }, '⚠️ Could not load active channels from DB:');
   }
 };
 
@@ -290,7 +292,7 @@ export const createOneTimeInviteLink = async ({
   expireHours = 24,
 }) => {
   if (!channelId) {
-    console.warn('⚠️ មិនទាន់បានកំណត់ VIP CHANNEL_ID — មិនអាចបង្កើត Invite Link បានទេ');
+    logger.warn('⚠️ មិនទាន់បានកំណត់ VIP CHANNEL_ID — មិនអាចបង្កើត Invite Link បានទេ');
     return {
       success: false,
       inviteLink: null,
@@ -307,10 +309,10 @@ export const createOneTimeInviteLink = async ({
       expire_date: expireTimestamp, // ផុតកំណត់ក្នុង ២៤ ម៉ោង
     });
 
-    console.log(`🔗 បានបង្កើត One-Time Invite Link: ${invite.invite_link} សម្រាប់ User ${telegramId}`);
+    logger.info({ invite_invite_link: invite.invite_link, telegramId }, '🔗 បានបង្កើត One-Time Invite Link: {invite_invite_link} សម្រាប់ User {telegramId}');
     return { success: true, inviteLink: invite.invite_link };
   } catch (error) {
-    console.error(`❌ បរាជ័យក្នុងការបង្កើត Invite Link សម្រាប់ Channel ${channelId}:`, error.message);
+    logger.error({ channelId, error: error.message }, '❌ បរាជ័យក្នុងការបង្កើត Invite Link សម្រាប់ Channel {channelId}:');
     const fallbackLink = `https://t.me/c/${channelId.replace('-100', '')}/test-invite-${Date.now()}`;
     return {
       success: false,
@@ -348,7 +350,7 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
       await prisma.payment.updateMany({
         where: { orderId },
         data: { inviteLink, channelId: activeChannelId },
-      }).catch((e) => console.warn('Could not update payment invite link:', e.message));
+      }).catch((e) => logger.warn({ e_message: e.message }, 'Could not update payment invite link:'));
     }
 
     const headerLine =
@@ -378,7 +380,7 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
 
     return { success: true, inviteLink };
   } catch (error) {
-    console.error(`❌ បរាជ័យក្នុងការផ្ញើសារ Invite ទៅ User ${telegramId}:`, error.message);
+    logger.error({ telegramId, error: error.message }, '❌ បរាជ័យក្នុងការផ្ញើសារ Invite ទៅ User {telegramId}:');
     return { success: false, error: error.message };
   }
 };
@@ -402,7 +404,7 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
     include: { user: true },
   });
 
-  console.log(`🔄 កំពុងដំណើរការ Migration សមាជិក VIP ចំនួន ${activeSubscriptions.length} នាក់ ទៅកាន់ Channel ថ្មី...`);
+  logger.info({ memberCount: activeSubscriptions.length }, '🔄 កំពុងដំណើរការ Migration សមាជិក VIP ទៅកាន់ Channel ថ្មី...');
 
   let sentCount = 0;
   let failedCount = 0;
@@ -441,7 +443,7 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
       sentCount++;
       await new Promise((r) => setTimeout(r, 100));
     } catch (err) {
-      console.warn(`⚠️ មិនអាចផ្ញើសារទៅកាន់ User ${user.telegramId}:`, err.message);
+      logger.warn({ user_telegramId: user.telegramId, error: err.message }, '⚠️ មិនអាចផ្ញើសារទៅកាន់ User {user_telegramId}:');
       failedCount++;
     }
   }
@@ -469,7 +471,7 @@ export const getPublicChannelLink = async (channelId, telegram = bot.telegram) =
       return inviteLink;
     }
   } catch (err) {
-    console.warn(`⚠️ មិនអាចទាញ Invite Link សម្រាប់ Channel ${channelId}:`, err.message);
+    logger.warn({ channelId, error: err.message }, '⚠️ មិនអាចទាញ Invite Link សម្រាប់ Channel {channelId}:');
   }
 
   return `https://t.me/c/${String(channelId).replace('-100', '')}`;
@@ -522,7 +524,7 @@ export const sendPaymentReceiptToServiceChannel = async (
   channelId = activeServiceChannelId
 ) => {
   if (!channelId) {
-    console.warn('⚠️ មិនទាន់បានកំណត់ SERVICE_CHANNEL_ID — រំលងការផ្ញើ Receipt');
+    logger.warn('⚠️ មិនទាន់បានកំណត់ SERVICE_CHANNEL_ID — រំលងការផ្ញើ Receipt');
     return { success: false, error: 'Service Channel ID not configured' };
   }
 
@@ -531,7 +533,7 @@ export const sendPaymentReceiptToServiceChannel = async (
     await telegram.sendMessage(channelId, message, { parse_mode: 'HTML' });
     return { success: true };
   } catch (error) {
-    console.warn(`⚠️ មិនអាចផ្ញើ Receipt ទៅ NIKA sevice (${channelId}):`, error.message);
+    logger.warn({ channelId, error: error.message }, '⚠️ មិនអាចផ្ញើ Receipt ទៅ NIKA sevice ({channelId}):');
     return { success: false, error: error.message };
   }
 };
@@ -613,7 +615,7 @@ export const postVideoToFreeChannel = async (
   channelId = activeFreeChannelId
 ) => {
   if (!channelId) {
-    console.warn('⚠️ មិនទាន់បានកំណត់ FREE_CHANNEL_ID — រំលងការបង្ហោះ Video');
+    logger.warn('⚠️ មិនទាន់បានកំណត់ FREE_CHANNEL_ID — រំលងការបង្ហោះ Video');
     return { success: false, error: 'Free Channel ID not configured' };
   }
 
@@ -642,7 +644,7 @@ export const postVideoToFreeChannel = async (
     });
     return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
   } catch (mediaError) {
-    console.warn(`⚠️ មិនអាចផ្ញើ ${normalizedSendAs} ទៅ ${channelId}, សាកល្បង text:`, mediaError.message);
+    logger.warn({ normalizedSendAs, channelId, mediaError_message: mediaError.message }, '⚠️ មិនអាចផ្ញើ {normalizedSendAs} ទៅ {channelId}, សាកល្បង text:');
     try {
       const fallbackText = isDataUrl
         ? caption
@@ -654,7 +656,7 @@ export const postVideoToFreeChannel = async (
       });
       return { success: true, method: 'message', messageId: sent?.message_id ?? null };
     } catch (msgError) {
-      console.warn(`⚠️ មិនអាចផ្ញើសារទៅ ${channelId}:`, msgError.message);
+      logger.warn({ channelId, msgError_message: msgError.message }, '⚠️ មិនអាចផ្ញើសារទៅ {channelId}:');
       return { success: false, error: msgError.message };
     }
   }
@@ -707,7 +709,7 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
       }
     }
   } catch (err) {
-    console.warn('⚠️ Error checking channels health:', err.message);
+    logger.warn({ error: err.message }, '⚠️ Error checking channels health:');
   }
 
   return { checkedCount, liveCount, bannedCount };
@@ -936,7 +938,7 @@ export const updateTelegramVideoPosts = async (
       }
       updatedCount += 1;
     } catch (err) {
-      console.warn(`⚠️ មិនអាចកែ Post (${post.chatId}/${post.messageId}):`, err.message);
+      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, '⚠️ មិនអាចកែ Post ({post_chatId}/{post_messageId}):');
       failedCount += 1;
     }
   }
@@ -961,7 +963,7 @@ export const deleteTelegramVideoPosts = async (sentPosts = [], telegram = bot.te
       await telegram.deleteMessage(post.chatId, post.messageId);
       deletedCount += 1;
     } catch (err) {
-      console.warn(`⚠️ មិនអាចលុប Post (${post.chatId}/${post.messageId}):`, err.message);
+      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, '⚠️ មិនអាចលុប Post ({post_chatId}/{post_messageId}):');
       failedCount += 1;
     }
   }
@@ -1156,7 +1158,7 @@ export const repostMissingVideosToChannel = async (
         }
       } catch (err) {
         failedCount += 1;
-        console.warn(`⚠️ Repost video #${video.id} to ${cleanChannelId} failed:`, err.message);
+        logger.warn({ video_id: video.id, cleanChannelId, error: err.message }, '⚠️ Repost video #{video_id} to {cleanChannelId} failed:');
       }
 
       processedVideos += 1;
@@ -1185,9 +1187,7 @@ export const repostMissingVideosToChannel = async (
       updatedAt: new Date().toISOString(),
     });
 
-    console.log(
-      `📡 Sync Videos ទៅ ${cleanRole} (${cleanChannelId}): ជោគជ័យ ${postedCount}/${missingVideos.length} (${postedEpisodes} EPs), បរាជ័យ ${failedCount}`
-    );
+    logger.info({ role: cleanRole, channelId: cleanChannelId, postedCount, missingCount: missingVideos.length, postedEpisodes, failedCount }, '📡 Sync Videos ទៅ Channel បានបញ្ចប់');
     return { totalMissing: missingVideos.length, postedCount, failedCount, postedEpisodes };
   });
 };

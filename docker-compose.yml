@@ -54,6 +54,7 @@ services:
       # ចំនួន hop នៃ reverse proxy (ALB/Nginx = 1) — ទុកទទេក្នុង local dev
       TRUST_PROXY: ${TRUST_PROXY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PRETTY: ${LOG_PRETTY:-false}
       TZ: ${TZ:-Asia/Phnom_Penh}
       # 🔔 ការរំលឹកកញ្ចប់ដែលនឹងផុតកំណត់
       SUBSCRIPTION_REMINDER_ENABLED: ${SUBSCRIPTION_REMINDER_ENABLED:-true}

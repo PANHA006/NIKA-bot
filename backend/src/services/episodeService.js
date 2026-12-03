@@ -2,6 +2,8 @@ import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { isContentProtectionEnabled } from '../utils/groupModeration.js';
+import { logger } from '../utils/logger.js';
+
 import {
   buildFreeChannelActionKeyboard,
   getActiveBackupChannelId,
@@ -502,10 +504,7 @@ export const postPendingEpisodesToDiscussion = async (
         if (delayMs > 0) await sleep(delayMs);
       } catch (error) {
         failedCount += 1;
-        console.warn(
-          `⚠️ មិនអាចបង្ហោះ EP ${ep.episodeNumber} ទៅ ${target.role} Comment (${target.thread.discussionChatId}):`,
-          error.message
-        );
+        logger.warn({ episodeNumber: ep.episodeNumber, role: target.role, discussionChatId: target.thread.discussionChatId, error: error.message }, '⚠️ មិនអាចបង្ហោះ EP ទៅ Comment');
       }
     }
   }

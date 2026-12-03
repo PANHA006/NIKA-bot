@@ -2,6 +2,8 @@ import { bot } from './config/bot.js';
 import { prisma, connectDatabase } from './database/prisma.js';
 import { registerBotMenuCommands } from './config/commands.js';
 import { loggerMiddleware } from './middlewares/logger.js';
+import { logger } from './utils/logger.js';
+
 import { bannedUserMiddleware } from './middlewares/bannedUser.js';
 import { startApiServer } from './api/server.js';
 import { KEYBOARD_BUTTONS } from './config/keyboards.js';
@@ -99,7 +101,7 @@ bot.use(async (ctx, next) => {
         discussionMessageId: ctx.message.message_id,
       },
       ctx.telegram
-    ).catch((err) => console.warn('⚠️ មិនអាចភ្ជាប់ Discussion thread:', err.message));
+    ).catch((err) => logger.warn({ error: err.message }, '⚠️ មិនអាចភ្ជាប់ Discussion thread:'));
     return;
   }
 
@@ -109,7 +111,7 @@ bot.use(async (ctx, next) => {
     (ctx.message?.reply_to_message?.message_id || ctx.message?.message_thread_id)
   ) {
     await ingestEpisodeFromStorageComment(ctx.message, ctx.telegram).catch((err) =>
-      console.warn('⚠️ មិនអាចរក្សាទុក EP ពី Storage Comment:', err.message)
+      logger.warn({ error: err.message }, '⚠️ មិនអាចរក្សាទុក EP ពី Storage Comment:')
     );
     return;
   }
@@ -120,7 +122,7 @@ bot.use(async (ctx, next) => {
 // ចាប់យកវីដេអូដែល upload/forward ចូល Storage Channel (Database Storage)
 bot.on('channel_post', async (ctx) => {
   await saveStorageMediaFromChannelPost(ctx.channelPost).catch((err) =>
-    console.warn('⚠️ មិនអាចរក្សាទុក Storage Media:', err.message)
+    logger.warn({ error: err.message }, '⚠️ មិនអាចរក្សាទុក Storage Media:')
   );
 });
 
@@ -187,13 +189,13 @@ bot.on('text', textMessageHandler);
 
 // ៦. គ្រប់គ្រង Errors ទូទៅ (Error Handling)
 bot.catch((err, ctx) => {
-  console.error(`❌ មានបញ្ហា Error កើតឡើងចំពោះ Update ${ctx.updateType}:`, err);
+  logger.error({ err, updateType: ctx?.updateType }, '❌ មានបញ្ហា Error កើតឡើងចំពោះ Update');
 });
 
 // ៧. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
 const launchBot = async () => {
   try {
-    console.log('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
+    logger.info('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
     await connectDatabase();
     await seedDefaultChannelsIfEmpty();
     await loadActiveChannelsFromDb();
@@ -251,29 +253,30 @@ const launchBot = async () => {
       startExpiryReminderCron({ hour: Number(process.env.SUBSCRIPTION_REMINDER_HOUR) || 9 });
     }
 
-    console.log('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
+    logger.info('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
     await registerBotMenuCommands(bot);
 
-    console.log('🚀 កំពុងដំណើរការ Telegram Bot...');
+    logger.info('🚀 កំពុងដំណើរការ Telegram Bot...');
     // ⚠️ Telegraf 4៖ `launch()` ជា long-polling loop ដែលមិន resolve
     // ដូច្នេះមិនត្រូវ `await` ទេ (បើ await នោះ log ជោគជ័យខាងក្រោមនឹងមិនដែលពុះឡើយ)។
     // getMe មុន ដើម្បីធានាថា Token ត្រឹមត្រូវ និងបំពេញ botInfo សម្រាប់ /api/health។
     bot.botInfo = await bot.telegram.getMe();
     bot.launch().catch((error) => {
       if (error.response?.error_code === 401) {
-        console.error('\x1b[31m%s\x1b[0m', '❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
+        logger.fatal('❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
       } else {
-        console.error('❌ បរាជ័យក្នុងការ Launch Bot:', error.message);
+        logger.error({ err: error }, '❌ បរាជ័យក្នុងការ Launch Bot');
       }
     });
-    console.log(
-      `✅ Bot @${bot.botInfo.username} បានដំណើរការជោគជ័យ និងកំពុងរង់ចាំទទួលសារ (Listening)...`
+    logger.info(
+      { botUsername: bot.botInfo.username },
+      '✅ Bot បានដំណើរការជោគជ័យ និងកំពុងរង់ចាំទទួលសារ (Listening)...'
     );
   } catch (error) {
     if (error.response?.error_code === 401) {
-      console.error('\x1b[31m%s\x1b[0m', '❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
+      logger.fatal('❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
     } else {
-      console.error('❌ បរាជ័យក្នុងការ Launch Bot:', error.message);
+      logger.error({ err: error }, '❌ បរាជ័យក្នុងការ Launch Bot');
     }
   }
 };
@@ -282,11 +285,11 @@ launchBot();
 
 // Graceful Stop ពេលបិទកម្មវិធី (Ctrl+C ឬ Kill Process)
 const gracefulShutdown = async (signal) => {
-  console.log(`\n🛑 ទទួលបានសញ្ញា ${signal}។ កំពុងបិទ Bot និងផ្ដាច់ Database...`);
+  logger.info({ signal }, '🛑 ទទួលបានសញ្ញា — កំពុងបិទ Bot និងផ្ដាច់ Database...');
   bot.stop(signal);
   await stopJobQueue().catch(() => {});
   await prisma.$disconnect();
-  console.log('👋 បានបិទប្រព័ន្ធដោយសុវត្ថិភាព។');
+  logger.info('👋 បានបិទប្រព័ន្ធដោយសុវត្ថិភាព។');
   process.exit(0);
 };
 
