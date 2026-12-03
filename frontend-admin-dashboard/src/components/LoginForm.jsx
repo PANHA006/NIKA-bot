@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { parseSafeJson, setStoredToken } from '../api.js';
+import { parseSafeJson } from '../api.js';
 
 export default function LoginForm({ onLoginSuccess }) {
   const [username, setUsername] = useState('admin');
@@ -20,6 +20,7 @@ export default function LoginForm({ onLoginSuccess }) {
 
       const res = await fetch('/api/auth/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password }),
       });
@@ -35,7 +36,7 @@ export default function LoginForm({ onLoginSuccess }) {
         return;
       }
 
-      setStoredToken(data.token);
+      // Token ត្រូវរក្សាទុកក្នុង httpOnly cookie ដោយ server — JS មិនឃើញវាទេ
       onLoginSuccess(data.user);
     } catch (err) {
       setError(err.message || 'មិនអាចភ្ជាប់ទៅកាន់ Server បានទេ');

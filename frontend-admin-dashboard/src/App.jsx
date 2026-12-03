@@ -9,7 +9,7 @@ import ChannelsPage from './components/ChannelsPage.jsx';
 import ChannelModal from './components/ChannelModal.jsx';
 import RecoveryTab from './components/RecoveryTab.jsx';
 import ThumbnailsTab from './components/ThumbnailsTab.jsx';
-import { apiFetch, clearStoredToken, getStoredToken } from './api.js';
+import { apiFetch, logoutAdmin } from './api.js';
 import { buildPaginationQuery, getEndpointsForTab } from './utils/dashboardHelpers.js';
 
 export default function App() {
@@ -72,12 +72,11 @@ export default function App() {
   const hasLoadedOnce = useRef(false);
 
   const handleUnauthorized = useCallback(() => {
-    clearStoredToken();
     setAdminUser(null);
   }, []);
 
-  const handleLogout = () => {
-    clearStoredToken();
+  const handleLogout = async () => {
+    await logoutAdmin();
     setAdminUser(null);
   };
 
@@ -138,18 +137,12 @@ export default function App() {
 
   useEffect(() => {
     const verifySession = async () => {
-      const token = getStoredToken();
-      if (!token) {
-        setAuthChecking(false);
-        return;
-      }
       try {
+        // គ្មាន token ក្នុង JS — cookie ត្រូវផ្ញើដោយ browser ហើយ server ជាអ្នកសម្រេច
         const res = await apiFetch('/api/auth/me', {}, { onUnauthorized: handleUnauthorized });
         const data = await res.json().catch(() => null);
         if (res.ok && data?.success) {
           setAdminUser(data.user);
-        } else {
-          clearStoredToken();
         }
       } catch {
         // Keep login screen if session cannot be verified

@@ -1,36 +1,7 @@
-const TOKEN_STORAGE_KEY = 'nika_admin_token';
 const RETRYABLE_STATUSES = new Set([500, 502, 503, 504]);
 
-export function getStoredToken() {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function setStoredToken(token) {
-  try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
-}
-
-export function clearStoredToken() {
-  try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 /**
- * Safely parse a Response body as JSON, returning null if the body is HTML or invalid JSON.
+ * សម្អាត Response body ជា JSON ដោយសុវត្ថិភាព (ត្រឡប់ null បើជា HTML ឬ JSON ខូច)។
  */
 export async function parseSafeJson(response) {
   try {
@@ -41,8 +12,11 @@ export async function parseSafeJson(response) {
 }
 
 /**
- * Wrapper around fetch that automatically attaches the Admin Bearer token,
- * retries transient GET failures during server/DB startup, and clears credentials on 401.
+ * Wrapper ជុំវិញ fetch សម្រាប់ Admin API។
+ *
+ * ការផ្ទៀងផ្ទាត់ធ្វើតាម **httpOnly cookie** (`nika_admin_token`) ដែល browser
+ * ផ្ញើស្វ័យប្រវត្តិ — JS មិនអាចអាន token បានទេ ដូច្នេះ XSS មិនអាចលួចបាន។
+ * (Nginx និង Vite សុទ្ធតែ proxy `/api` → same-origin ដូច្នេះ cookie ដំណើរការ។)
  */
 export async function apiFetch(
   url,
@@ -53,23 +27,14 @@ export async function apiFetch(
   const maxRetries = retries ?? (method === 'GET' ? 2 : 0);
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    const token = getStoredToken();
-    const headers = {
-      ...(options.headers || {}),
-    };
-
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
     try {
       const response = await fetchImpl(url, {
         ...options,
-        headers,
+        credentials: 'include',
+        headers: { ...(options.headers || {}) },
       });
 
       if (response.status === 401) {
-        clearStoredToken();
         if (typeof onUnauthorized === 'function') {
           onUnauthorized();
         }
@@ -89,5 +54,14 @@ export async function apiFetch(
       }
       throw err;
     }
+  }
+}
+
+/** ចេញពីប្រព័ន្ធ — ប្រាប់ server ឱ្យលុប cookie */
+export async function logoutAdmin(fetchImpl = fetch) {
+  try {
+    await fetchImpl('/api/auth/logout', { method: 'POST', credentials: 'include' });
+  } catch {
+    // បើ network ធ្លាក់ ក៏ត្រូវលុប state ក្នុង UI ដែរ
   }
 }
