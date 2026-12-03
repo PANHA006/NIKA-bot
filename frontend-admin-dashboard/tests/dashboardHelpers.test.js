@@ -64,10 +64,17 @@ describe('dashboardHelpers unit tests', () => {
   });
 
   it('returns only relevant endpoints per active tab', () => {
-    assert.deepEqual(getEndpointsForTab('dashboard'), ['stats', 'users', 'payments']);
+    assert.deepEqual(getEndpointsForTab('dashboard'), [
+      'stats',
+      'users',
+      'payments',
+      'channels',
+      'thumbnails',
+    ]);
     assert.deepEqual(getEndpointsForTab('users'), ['stats', 'users']);
     assert.deepEqual(getEndpointsForTab('payments'), ['stats', 'payments']);
-    assert.deepEqual(getEndpointsForTab('ads-logs'), ['stats', 'broadcastLogs']);
+    // មុខងារ Broadcast ត្រូវបានដកចេញ — tab មិនស្គាល់ត្រូវធ្លាក់មកត្រឹម stats
+    assert.deepEqual(getEndpointsForTab('ads-logs'), ['stats']);
     assert.deepEqual(getEndpointsForTab('channels'), ['stats', 'channels']);
     assert.deepEqual(getEndpointsForTab('videos'), ['stats', 'thumbnails']);
   });
