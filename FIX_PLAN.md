@@ -6,7 +6,7 @@
 
 ## ស្ថានភាពអនុវត្ត (ធ្វើបច្ចុប្បន្នភាព ៣ ធ្នូ ២០២៦)
 
-Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤ និង P1 ទាំង ៤ បានបញ្ចប់។
+Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំង ៤, P1 ទាំង ៤ និង P2 ៣/៨ បានបញ្ចប់។
 
 | Commit    | ការងារ                                                   | ស្ថានភាព |
 | --------- | -------------------------------------------------------- | -------- |
@@ -23,16 +23,33 @@ Branch៖ **`fix/production-hardening`** — ជំហាន ០, P0 ទាំ�
 | `fa9989b` | chore(backend): add eslint + fix findings                | ✅        |
 | `c68ccd0` | chore(frontend): add eslint + drop unused React imports  | ✅        |
 | `d2112c1` | ci: GitHub Actions workflow                              | ✅        |
+| `f5c6893` | docs: record P1 completion status                        | ✅        |
+| `9e99399` | fix(compose): healthchecks for backend + frontend        | ✅        |
+| `6d3af39` | feat(ops): DB backup script (retention + S3)             | ✅        |
+| `15927ec` | feat(payment): optional HMAC webhook signature           | ✅        |
 
 **លទ្ធផលផ្ទៀងផ្ទាត់ (ចុងក្រោយ)៖**
 
-- Backend tests៖ **១៨២ ឆ្លង / ០ ធ្លាក់** — រត់ ៥ ដងជាប់គ្នា ឆ្លងទាំង ៥ (ចាប់ពី ១៧៨ ឆ្លង ២ ធ្លាក់)
+- Backend tests៖ **១៨៧ ឆ្លង / ០ ធ្លាក់** — រត់ ៥ ដងជាប់គ្នា ឆ្លងទាំង ៥ (ចាប់ពី ១៧៨ ឆ្លង ២ ធ្លាក់)
 - Frontend tests៖ **១៣ ឆ្លង / ០ ធ្លាក់** (មុននេះ test មិនដែលរត់ទាល់តែសោះ)
 - Lint៖ backend និង frontend **០ error / ០ warning**
 - Frontend build៖ ជោគជ័យ (314 KB / 88 KB gzip)
 - `docker compose config`៖ ជោគជ័យ, env ទាំងអស់ resolve បាន
+- Backup៖ សាកល្បងពិតលើ DB អភិវឌ្ឍន៍ → `backups/nika_vip_bot_db-*.sql.gz` (352 KB, ២៤ tables)
 - `grep error.message backend/src/api/routes/`៖ **០**
 - Working tree៖ ស្អាត
+
+### P2 ដែលនៅសល់ (៥ ចំណុច)
+
+| # | ការងារ | ហានិភ័យ | ហេតុផលដែលមិនទាន់ធ្វើ |
+| --- | --- | --- | --- |
+| 3.1 | បំបែក `channelService.js` (១,៣៦៤ LOC) | 🔴 ខ្ពស់ | មុខងារទាំងអស់ចែករំលែក state ក្នុង module (active channel ids, cache) — ត្រូវរចនា shared-state module មុន ហើយ Bot កំពុងដំណើរការ |
+| 3.2 | បំបែក `ThumbnailsTab.jsx` (៨៥៤ LOC) | 🟡 មធ្យម | ត្រូវការការផ្ទៀងផ្ទាត់ដោយភ្នែក (UI) — គ្មាន E2E test |
+| 3.3 | Prisma enums សម្រាប់ status/role/planType | 🔴 ខ្ពស់ | ត្រូវការ migration លើ DB ផលិតកម្ម ហើយ container រត់ `migrate deploy` ស្វ័យប្រវត្តិ — បើធ្លាក់ Bot មិន start |
+| 3.5 | ប្តូរ `console.log` ៣២ កន្លែង ទៅ pino | 🟡 មធ្យម | សារខ្មែរដែលអ្នកមើលក្នុង `docker logs` នឹងក្លាយជា JSON — គួរសម្រេចរឿង log shipping មុន |
+| 3.6 | Admin auth៖ httpOnly cookie + revoke | 🟠 មធ្យម-ខ្ពស់ | ត្រូវកែទាំង backend និង frontend (CSRF, credentials) — ជាការផ្លាស់ប្តូរ contract |
+
+**អនុសាសន៍លំដាប់បន្ត៖** 3.3 (បន្ទាប់ពីមាន backup ប្រចាំថ្ងៃដំណើរការ) → 3.1 → 3.2 → 3.5 → 3.6។
 
 **មូលហេតុពិតនៃ test flaky៖** test `episodeService` អាន DB ពិត ហើយ channel `-1005697585622` មាន status `BANNED` ក្នុង DB ម៉ាស៊ីនអភិវឌ្ឍន៍ → thread ត្រូវច្រោះចេញ។ ដោះដោយ stub `prisma.channel` ក្នុង `beforeEach` (មិនមែនបញ្ហា concurrency)។ បន្ថែម `--test-concurrency=1` ជាខែលបន្ទាប់បន្សំ។
 
