@@ -13,6 +13,7 @@ import {
 import {
   sendInviteLinkToUser,
   sendPaymentReceiptToServiceChannel,
+  sendPaymentReceiptToUser,
 } from '../../services/channelService.js';
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
 import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
@@ -281,6 +282,7 @@ export const createVerifyPaymentHandler = ({
   findUserById = (userId) => prisma.user.findUnique({ where: { id: userId } }),
   sendInvite = sendInviteLinkToUser,
   sendReceipt = sendPaymentReceiptToServiceChannel,
+  sendUserReceipt = sendPaymentReceiptToUser,
   clearUserState = clearPendingOrder,
 } = {}) => {
   return async (ctx) => {
@@ -303,7 +305,7 @@ export const createVerifyPaymentHandler = ({
         const user = await findUserById(activateResult.payment.userId);
         if (user) {
           clearUserState(user.id, 'VIP_ACTIVE');
-          await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
+          const inviteResult = await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
 
           // ♻️ ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ — មិនបន្ថែមថ្ងៃ និងមិនផ្ញើវិក្កយបត្រម្ដងទៀត
           if (activateResult.alreadyProcessed) {
@@ -317,6 +319,13 @@ export const createVerifyPaymentHandler = ({
           }
 
           sendReceipt({ user, payment: activateResult.payment, orderId }).catch(() => {});
+          sendUserReceipt({
+            user,
+            payment: activateResult.payment,
+            subscription: activateResult.subscription,
+            orderId,
+            inviteLink: inviteResult?.inviteLink,
+          }).catch(() => {});
 
           if (activateResult.subscription?.planType === 'LIFETIME') {
             await ctx.reply(

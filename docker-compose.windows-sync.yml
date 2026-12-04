@@ -1,0 +1,28 @@
+# ប្រើតែលើម៉ាស៊ីន Windows Local Docker ប៉ុណ្ណោះ (ហាមបើកលើ AWS Server!)
+# របៀបបើក៖
+#   docker compose -f docker-compose.yml -f docker-compose.windows-sync.yml up -d
+services:
+  windows_sync:
+    image: postgres:16-alpine
+    container_name: nika_windows_sync
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AWS_API_URL: ${AWS_API_URL:?AWS_API_URL ត្រូវកំណត់ក្នុង .env}
+      BACKUP_SYNC_SECRET: ${BACKUP_SYNC_SECRET:?BACKUP_SYNC_SECRET ត្រូវកំណត់ក្នុង .env}
+      SYNC_INTERVAL_SECONDS: ${SYNC_INTERVAL_SECONDS:-30}
+      PGHOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ត្រូវកំណត់ក្នុង .env}
+      POSTGRES_DB: ${POSTGRES_DB:-nika_vip_bot_db}
+    volumes:
+      - ./scripts/windows-sync-loop.sh:/scripts/windows-sync-loop.sh:ro
+      - windows_sync_state:/sync-state
+    entrypoint: ["sh", "-c"]
+    command: ["apk add --no-cache curl >/dev/null && sh /scripts/windows-sync-loop.sh"]
+
+volumes:
+  windows_sync_state:
+    driver: local

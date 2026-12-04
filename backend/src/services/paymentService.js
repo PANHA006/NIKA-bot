@@ -5,6 +5,7 @@ import { sendInviteLinkToUser } from './channelService.js';
 import { findOrCreateUser } from './userService.js';
 import { upsertUserState } from './userStateService.js';
 import { logger } from '../utils/logger.js';
+import { calculateSubscriptionOutcome } from '../domain/payment/subscriptionPolicy.js';
 
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
@@ -336,43 +337,30 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
       },
     });
 
+    const outcome = calculateSubscriptionOutcome({
+      planType: payment.planType,
+      existingSubscription,
+      now,
+    });
+
     let subscription;
-    if (existingSubscription) {
-      if (existingSubscription.planType === 'LIFETIME' || payment.planType === 'LIFETIME') {
-        subscription = await prisma.subscription.update({
-          where: { id: existingSubscription.id },
-          data: {
-            planType: 'LIFETIME',
-            expireDate: null,
-            updatedAt: now,
-          },
-        });
-      } else {
-        const baseDate = existingSubscription.expireDate && existingSubscription.expireDate > now
-          ? existingSubscription.expireDate
-          : now;
-        const newExpire = new Date(baseDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-        subscription = await prisma.subscription.update({
-          where: { id: existingSubscription.id },
-          data: {
-            expireDate: newExpire,
-            updatedAt: now,
-          },
-        });
-      }
+    if (outcome.action === 'UPDATE') {
+      subscription = await prisma.subscription.update({
+        where: { id: existingSubscription.id },
+        data: {
+          ...(outcome.planType === 'LIFETIME' ? { planType: 'LIFETIME' } : {}),
+          expireDate: outcome.expireDate,
+          updatedAt: now,
+        },
+      });
     } else {
-      const expireDate = payment.planType === 'MONTHLY'
-        ? new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-        : null;
-
       subscription = await prisma.subscription.create({
         data: {
           userId: payment.userId,
-          planType: payment.planType,
+          planType: outcome.planType,
           status: 'ACTIVE',
           startDate: now,
-          expireDate,
+          expireDate: outcome.expireDate,
         },
       });
     }

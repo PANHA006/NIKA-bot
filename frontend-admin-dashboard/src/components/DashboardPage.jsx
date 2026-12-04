@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import StatsGrid from './StatsGrid.jsx';
+import { apiFetch, parseSafeJson } from '../api.js';
 import {
   calcVipRate,
   formatAmount,
@@ -16,7 +18,37 @@ export default function DashboardPage({
   thumbnails = [],
   onNavigate,
   onAddUser,
+  onUnauthorized,
 }) {
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupNotice, setBackupNotice] = useState(null);
+
+  const handleBackupSync = async () => {
+    if (backingUp) return;
+    try {
+      setBackingUp(true);
+      setBackupNotice(null);
+      const res = await apiFetch('/api/backup/create', { method: 'POST' }, { onUnauthorized });
+      const data = await parseSafeJson(res);
+      if (res.ok && data?.success && data.data) {
+        const sizeKb = Math.max(1, Math.round((data.data.sizeBytes || 0) / 1024));
+        setBackupNotice({
+          type: 'success',
+          filename: data.data.filename,
+          text: `✅ បានបង្កើត Backup "${data.data.filename}" (${sizeKb} KB) — Windows Docker នឹង Auto-Sync ក្នុង ~30 វិនាទី។`,
+        });
+      } else {
+        setBackupNotice({
+          type: 'error',
+          text: data?.error || 'មិនអាចបង្កើត Backup បានទេ',
+        });
+      }
+    } catch {
+      setBackupNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    } finally {
+      setBackingUp(false);
+    }
+  };
   const recentUsers = users.slice(0, 20);
   const recentPayments = payments.slice(0, 20);
   const recentChannels = channels.slice(0, 20);
@@ -27,6 +59,12 @@ export default function DashboardPage({
     { icon: '➕', label: 'Add User', onClick: onAddUser },
     { icon: '➕', label: 'Add Video', onClick: () => onNavigate('videos-add') },
     { icon: '🛡️', label: 'Channel Recovery', onClick: () => onNavigate('channels-recovery') },
+    {
+      icon: '🔄',
+      label: backingUp ? 'Backing up...' : 'Backup DB (Sync to Windows)',
+      onClick: handleBackupSync,
+      disabled: backingUp,
+    },
   ];
 
   return (
@@ -55,12 +93,14 @@ export default function DashboardPage({
               key={action.label}
               type="button"
               className="mat-btn"
+              disabled={action.disabled}
               onClick={action.onClick}
               style={{
                 padding: '8px 14px',
                 fontSize: '13px',
                 border: '1px solid var(--border-divider)',
                 backgroundColor: '#fff',
+                opacity: action.disabled ? 0.6 : 1,
               }}
             >
               <span>{action.icon}</span>
@@ -69,6 +109,44 @@ export default function DashboardPage({
           ))}
         </div>
       </section>
+
+      {backupNotice && (
+        <div
+          role="status"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            backgroundColor: backupNotice.type === 'error' ? '#ffebee' : '#e8f5e9',
+            color: backupNotice.type === 'error' ? '#c62828' : '#2e7d32',
+            fontSize: '13px',
+            fontWeight: 600,
+          }}
+        >
+          <span>{backupNotice.text}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {backupNotice.filename && (
+              <a
+                href={`/api/backup/download/${encodeURIComponent(backupNotice.filename)}`}
+                style={{ color: 'inherit', textDecoration: 'underline', fontWeight: 700 }}
+              >
+                📥 Download
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setBackupNotice(null)}
+              style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '15px' }}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 3. Two-Column Recent Activity */}
       <div

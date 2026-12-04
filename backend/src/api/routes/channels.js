@@ -12,12 +12,22 @@ import {
   setChannelDiscussionId,
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
+import { createRecoverChannelUseCase } from '../../application/use-cases/recoverChannel.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
 import { logger } from '../../utils/logger.js';
 
 
 const router = Router();
+
+const recoverChannelUseCase = createRecoverChannelUseCase({
+  recoverChannel: recoverChannelByRole,
+  isQueueReady: () => jobQueue.isReady(),
+  enqueueMigration: (payload) => jobQueue.enqueueChannelMigration(payload),
+  enqueueVideoSync: (payload) => jobQueue.enqueueChannelSync(payload),
+  fallbackRepost: (payload) => repostMissingVideosToChannel(payload),
+  onBackgroundError: (err) => logger.warn({ error: err.message }, '⚠️ Background video repost failed:'),
+});
 const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP', 'STORAGE']);
 const VALID_STATUSES = new Set(['LIVE', 'BANNED']);
 
@@ -361,23 +371,11 @@ router.post('/recover', async (req, res) => {
       return res.status(400).json({ success: false, error: 'newChannelId is required' });
     }
 
-    const result = await recoverChannelByRole({ targetRole, newChannelId: targetId });
-
-    let videoSyncQueued = false;
-    if (repostVideos !== false && result.role !== 'SERVICE') {
-      if (jobQueue.isReady()) {
-        const jobId = await jobQueue.enqueueChannelSync({
-          channelId: result.newChannelId,
-          role: result.role,
-        });
-        videoSyncQueued = Boolean(jobId);
-      } else {
-        repostMissingVideosToChannel({
-          channelId: result.newChannelId,
-          role: result.role,
-        }).catch((err) => logger.warn({ error: err.message }, '⚠️ Background video repost failed:'));
-      }
-    }
+    const { result, videoSyncQueued } = await recoverChannelUseCase({
+      targetRole,
+      newChannelId: targetId,
+      repostVideos,
+    });
 
     return res.json({
       success: true,

@@ -10,13 +10,14 @@ import { logger } from '../utils/logger.js';
  * @param {string} [data.description] - អត្ថបទពិពណ៌នា (Nullable)
  * @returns {Promise<object>}
  */
-export const createVideoThumbnail = async ({ videoTitle, videoThumbnail, description = null }) => {
+export const createVideoThumbnail = async ({ videoTitle, videoThumbnail, description = null, status = 'ONGOING' }) => {
   try {
     const record = await prisma.videoThumbnail.create({
       data: {
         videoTitle,
         videoThumbnail,
         description,
+        status: String(status || 'ONGOING').toUpperCase() === 'COMPLETE' ? 'COMPLETE' : 'ONGOING',
       },
     });
     logger.info({ videoTitle, record_id: record.id }, '✅ បានរក្សាទុក Video Thumbnail ថ្មី: "{videoTitle}" [ID: {record_id}]');

@@ -4,7 +4,12 @@ import {
   checkGatewayPaymentStatus,
   activateSubscription,
 } from '../../services/paymentService.js';
-import { sendInviteLinkToUser } from '../../services/channelService.js';
+import { createFulfillActivatedPaymentUseCase } from '../../application/use-cases/fulfillActivatedPayment.js';
+import {
+  prismaPaymentUserRepository,
+  prismaUserStateStore,
+} from '../../infrastructure/persistence/prisma/paymentRepository.js';
+import { telegramPaymentNotifier } from '../../infrastructure/telegram/telegramPaymentNotifier.js';
 import { requireAdminAuth } from '../../middlewares/auth.js';
 import { timingSafeEqualStr } from '../../services/authService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
@@ -14,6 +19,12 @@ import { logger } from '../../utils/logger.js';
 
 
 const router = Router();
+
+const fulfillActivatedPayment = createFulfillActivatedPaymentUseCase({
+  userRepo: prismaPaymentUserRepository,
+  stateStore: prismaUserStateStore,
+  notifier: telegramPaymentNotifier,
+});
 
 /**
  * Webhook ទទួលដំណឹងពី Payment Gateway (https://lorndavid.online/)
@@ -87,13 +98,12 @@ router.post('/webhook', async (req, res) => {
         }
 
         const { payment: activatedPayment } = activateResult;
-        // ស្វែងរក telegramId របស់ User
-        const user = await prisma.user.findUnique({ where: { id: activatedPayment.userId } });
-
-        if (user && user.telegramId) {
-          // ផ្ញើ Invite Link ទៅកាន់ Telegram User ភ្លាមៗ
-          await sendInviteLinkToUser(user.telegramId, activatedPayment.planType, orderId);
-        }
+        await fulfillActivatedPayment({
+          userId: activatedPayment.userId,
+          payment: activatedPayment,
+          subscription: activateResult.subscription,
+          orderId,
+        });
 
         return res.json({
           success: true,
@@ -126,10 +136,12 @@ router.post('/check', requireAdminAuth, async (req, res) => {
     if (checkResult.paid && checkResult.payment?.status !== 'SUCCESS') {
       const activateResult = await activateSubscription(order_id, checkResult.transactionRef);
       if (activateResult.success && !activateResult.alreadyProcessed) {
-        const user = await prisma.user.findUnique({ where: { id: checkResult.payment.userId } });
-        if (user) {
-          await sendInviteLinkToUser(user.telegramId, checkResult.payment.planType, order_id);
-        }
+        await fulfillActivatedPayment({
+          userId: checkResult.payment.userId,
+          payment: activateResult.payment,
+          subscription: activateResult.subscription,
+          orderId: order_id,
+        });
       }
     }
 

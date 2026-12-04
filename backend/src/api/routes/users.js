@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
+import { clearBannedUserCache } from '../../middlewares/bannedUser.js';
 
 const router = Router();
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -184,6 +185,10 @@ router.put('/:id', async (req, res) => {
         ...(isBanned !== undefined ? { isBanned: Boolean(isBanned) } : {}),
       },
     });
+
+    if (isBanned !== undefined) {
+      clearBannedUserCache(existing.telegramId);
+    }
 
     if (planType !== undefined) {
       const normalizedPlan = String(planType).trim().toUpperCase();

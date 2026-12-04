@@ -1,0 +1,457 @@
+/**
+ * Channel recovery, health checks, invite links, and subscriber migration.
+ *
+ * បំបែកចេញពី `channelService.js` ដើម្បីឱ្យ module នីមួយៗមានទំហំតូច និងងាយថែទាំ។
+ */
+import { Markup } from 'telegraf';
+import { bot } from '../config/bot.js';
+import { prisma } from '../database/prisma.js';
+import { logger } from '../utils/logger.js';
+import { withTelegramRetry } from '../utils/telegramRetry.js';
+import { applyCommentOnlyGroupPermissions } from '../utils/groupModeration.js';
+import {
+  getActiveChannelId,
+  getActiveFreeChannelId,
+  getActiveServiceChannelId,
+  getActiveStorageChannelId,
+  getPublicInviteLinkCache,
+  setActiveChannelByRole,
+  setActiveChannelId,
+  setChannelDiscussionId,
+} from './channelState.js';
+
+/**
+ * Seed default channels from .env into the channels table if empty.
+ */
+export const seedDefaultChannelsIfEmpty = async () => {
+  try {
+    const count = await prisma.channel.count();
+    if (count > 0) {
+      if (getActiveStorageChannelId()) {
+        const storageCount = await prisma.channel.count({ where: { role: 'STORAGE' } });
+        if (storageCount === 0) {
+          await prisma.channel.upsert({
+            where: { channelId: getActiveStorageChannelId() },
+            update: {},
+            create: {
+              name: 'NIKA Video Storage',
+              channelId: getActiveStorageChannelId(),
+              role: 'STORAGE',
+              status: 'LIVE',
+              isActive: true,
+              description: 'Channel សម្រាប់ផ្ទុកឯកសារវីដេអូ (Database Storage)',
+            },
+          });
+        }
+      }
+      return;
+    }
+
+    const defaults = [];
+    if (getActiveChannelId()) {
+      defaults.push({
+        name: 'NIKA VIP Channel',
+        channelId: getActiveChannelId(),
+        role: 'VIP',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់សមាជិក VIP ($1/mo, $5/Lifetime)',
+      });
+    }
+    if (getActiveServiceChannelId()) {
+      defaults.push({
+        name: 'NIKA Service Receipt',
+        channelId: getActiveServiceChannelId(),
+        role: 'SERVICE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់ផ្ញើវិក្កយបត្របង់ប្រាក់ (NIKA Service)',
+      });
+    }
+    if (getActiveFreeChannelId()) {
+      defaults.push({
+        name: 'NIKA Free Video',
+        channelId: getActiveFreeChannelId(),
+        role: 'FREE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់បង្ហោះ Video Thumbnails ឥតគិតថ្លៃ',
+      });
+    }
+
+    if (process.env.BACKUP_CHANNEL_ID?.trim()) {
+      defaults.push({
+        name: 'NIKA Backup',
+        channelId: process.env.BACKUP_CHANNEL_ID.trim(),
+        role: 'BACKUP',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel បម្រុងសម្រាប់ Failover ពេល Channel សំខាន់ត្រូវបាន Ban',
+      });
+    }
+
+    if (getActiveStorageChannelId()) {
+      defaults.push({
+        name: 'NIKA Video Storage',
+        channelId: getActiveStorageChannelId(),
+        role: 'STORAGE',
+        status: 'LIVE',
+        isActive: true,
+        description: 'Channel សម្រាប់ផ្ទុកឯកសារវីដេអូ (Database Storage)',
+      });
+    }
+
+    for (const ch of defaults) {
+      await prisma.channel.upsert({
+        where: { channelId: ch.channelId },
+        update: {},
+        create: ch,
+      });
+    }
+  } catch (err) {
+    logger.warn({ error: err.message }, '⚠️ Could not seed default channels:');
+  }
+};
+
+/**
+ * Load active LIVE channel IDs from database into memory on startup.
+ */
+export const loadActiveChannelsFromDb = async () => {
+  try {
+    const liveChannels = await prisma.channel.findMany({
+      where: { status: 'LIVE', isActive: true },
+      orderBy: { updatedAt: 'desc' },
+    });
+    for (const ch of liveChannels) {
+      setActiveChannelByRole(ch.role, ch.channelId);
+      if (ch.discussionChatId) {
+        setChannelDiscussionId(ch.channelId, ch.discussionChatId);
+      }
+    }
+  } catch (err) {
+    logger.warn({ error: err.message }, '⚠️ Could not load active channels from DB:');
+  }
+};
+
+/**
+ * បង្កើត One-Time Invite Link សម្រាប់ Channel (member_limit: 1)
+ * @param {object} params - { channelId, telegramId, name, expireHours }
+ * @returns {Promise<{ success: boolean, inviteLink: string, error?: string }>}
+ */
+export const createOneTimeInviteLink = async ({
+  channelId = getActiveChannelId(),
+  telegramId,
+  name = 'VIP Member',
+  expireHours = 24,
+}) => {
+  if (!channelId) {
+    logger.warn('⚠️ មិនទាន់បានកំណត់ VIP CHANNEL_ID — មិនអាចបង្កើត Invite Link បានទេ');
+    return {
+      success: false,
+      inviteLink: null,
+      error: 'VIP Channel ID not configured',
+    };
+  }
+
+  try {
+    const expireTimestamp = Math.floor(Date.now() / 1000) + expireHours * 3600;
+
+    const invite = await bot.telegram.createChatInviteLink(channelId, {
+      name: `${name} (${telegramId})`,
+      member_limit: 1, // ប្រើប្រាស់បានតែមនុស្ស ១ នាក់គត់
+      expire_date: expireTimestamp, // ផុតកំណត់ក្នុង ២៤ ម៉ោង
+    });
+
+    logger.info({ invite_invite_link: invite.invite_link, telegramId }, '🔗 បានបង្កើត One-Time Invite Link: {invite_invite_link} សម្រាប់ User {telegramId}');
+    return { success: true, inviteLink: invite.invite_link };
+  } catch (error) {
+    logger.error({ channelId, error: error.message }, '❌ បរាជ័យក្នុងការបង្កើត Invite Link សម្រាប់ Channel {channelId}:');
+    const fallbackLink = `https://t.me/c/${channelId.replace('-100', '')}/test-invite-${Date.now()}`;
+    return {
+      success: false,
+      inviteLink: fallbackLink,
+      error: error.message,
+    };
+  }
+};
+
+/**
+ * ផ្ញើ Invite Link ទៅកាន់ Chat ផ្ទាល់ខ្លួនរបស់ User ក្រោយពេលបង់ប្រាក់រួច (រចនាបថ Blockquote & Emojis)
+ * @param {string|number} telegramId
+ * @param {string} planType - "TRIAL", "MONTHLY" ឬ "LIFETIME"
+ * @param {string} [orderId]
+ */
+export const sendInviteLinkToUser = async (telegramId, planType, orderId = null) => {
+  try {
+    const planText =
+      planType === 'LIFETIME'
+        ? '👑 VIP Lifetime ($5 - មួយជីវិត)'
+        : planType === 'TRIAL'
+          ? '🎁 VIP Free Trial (១ ថ្ងៃ / ២៤ ម៉ោង)'
+          : '🌟 VIP Monthly ($1 - ៣០ ថ្ងៃ)';
+
+    // បង្កើត One-Time Link
+    const linkResult = await createOneTimeInviteLink({
+      telegramId,
+      name: `User ${telegramId}`,
+      expireHours: 24,
+    });
+
+    const inviteLink = linkResult.inviteLink;
+
+    if (orderId) {
+      await prisma.payment.updateMany({
+        where: { orderId },
+        data: { inviteLink, channelId: getActiveChannelId() },
+      }).catch((e) => logger.warn({ e_message: e.message }, 'Could not update payment invite link:'));
+    }
+
+    const headerLine =
+      planType === 'TRIAL'
+        ? `🎁 <b>សូមស្វាគមន៍! VIP Free Trial ១ ថ្ងៃត្រូវបានបើកដំណើរការ!</b>\n\n`
+        : `🎉 <b>អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ 🎁</b>\n\n`;
+
+    const message =
+      headerLine +
+      `<blockquote>` +
+      `📦 <b>កញ្ចប់សេវាកម្ម:</b> ${planText}\n` +
+      `🔒 <b>សុវត្ថិភាព:</b> តំណភ្ជាប់ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
+      `⏳ <b>សុពលភាព Link:</b> រយៈពេល ២៤ ម៉ោង\n` +
+      `⚡ <b>ការធានា:</b> អាចចូល Channel ថ្មីបានរហូតតាម /mychannel` +
+      `</blockquote>\n\n` +
+      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ឥឡូវនេះ៖</b>`;
+
+    const keyboard = Markup.inlineKeyboard([
+      [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteLink)],
+      [Markup.button.callback('ℹ️ ពិនិត្យកាលបរិច្ឆេទសមាជិកភាព', 'btn_check_sub')],
+    ]);
+
+    await bot.telegram.sendMessage(telegramId, message, {
+      parse_mode: 'HTML',
+      ...keyboard,
+    });
+
+    return { success: true, inviteLink };
+  } catch (error) {
+    logger.error({ telegramId, error: error.message }, '❌ បរាជ័យក្នុងការផ្ញើសារ Invite ទៅ User {telegramId}:');
+    return { success: false, error: error.message };
+  }
+};
+
+/**
+ * យន្តការដោះស្រាយពេល Channel ខូច (Disaster Recovery Migration)
+ * @param {string} newChannelId
+ */
+export const migrateSubscribersToNewChannel = async (newChannelId) => {
+  setActiveChannelId(newChannelId);
+  const now = new Date();
+
+  const activeSubscriptions = await prisma.subscription.findMany({
+    where: {
+      status: 'ACTIVE',
+      OR: [
+        { planType: 'LIFETIME' },
+        { expireDate: { gt: now } },
+      ],
+    },
+    include: { user: true },
+  });
+
+  logger.info({ memberCount: activeSubscriptions.length }, '🔄 កំពុងដំណើរការ Migration សមាជិក VIP ទៅកាន់ Channel ថ្មី...');
+
+  let sentCount = 0;
+  let failedCount = 0;
+
+  for (const sub of activeSubscriptions) {
+    const user = sub.user;
+    if (!user || !user.telegramId) continue;
+
+    try {
+      const linkResult = await withTelegramRetry(() =>
+        createOneTimeInviteLink({
+          channelId: newChannelId,
+          telegramId: user.telegramId,
+          name: user.name || 'VIP Member',
+          expireHours: 48,
+        })
+      );
+
+      const message =
+        `📢 <b>សេចក្តីជូនដំណឹងសំខាន់អំពីការប្ដូរ Channel ថ្មី! 🎁</b>\n\n` +
+        `សួស្ដី ${user.name}! ដោយសារ Channel ចាស់ជួបបញ្ហាបច្ចេកទេស ក្រុមការងារយើងបានបង្កើត Channel VIP ថ្មី។\n\n` +
+        `<blockquote>` +
+        `🌟 <b>ស្ថានភាព:</b> សមាជិក VIP សកម្ម (${sub.planType})\n` +
+        `💎 <b>សិទ្ធិពិសេស:</b> មិនចាំបាច់បង់ប្រាក់ម្ដងទៀតឡើយ!\n` +
+        `⚡ <b>Channel ថ្មី:</b> ដំណើរការពេញលេញ` +
+        `</blockquote>\n\n` +
+        `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួម Channel ថ្មី៖</b>`;
+
+      const keyboard = Markup.inlineKeyboard([
+        [Markup.button.url('🚀 ចូលរួម Channel ថ្មី', linkResult.inviteLink)],
+      ]);
+
+      await withTelegramRetry(() =>
+        bot.telegram.sendMessage(user.telegramId, message, {
+          parse_mode: 'HTML',
+          ...keyboard,
+        })
+      );
+
+      sentCount++;
+      await new Promise((r) => setTimeout(r, 100));
+    } catch (err) {
+      logger.warn({ user_telegramId: user.telegramId, error: err.message }, '⚠️ មិនអាចផ្ញើសារទៅកាន់ User {user_telegramId}:');
+      failedCount++;
+    }
+  }
+
+  return {
+    totalActive: activeSubscriptions.length,
+    sentCount,
+    failedCount,
+  };
+};
+
+/**
+ * Recover / failover any channel role (VIP, SERVICE, FREE) to a new or Backup channel ID.
+ */
+export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId, asyncMigration = false }) => {
+  const role = String(targetRole || 'VIP').trim().toUpperCase();
+  const cleanId = String(newChannelId || '').trim();
+
+  if (!['VIP', 'SERVICE', 'FREE', 'STORAGE', 'BACKUP'].includes(role)) {
+    throw new Error('Invalid targetRole (must be VIP, SERVICE, FREE, STORAGE, or BACKUP)');
+  }
+  if (!cleanId) {
+    throw new Error('newChannelId is required');
+  }
+
+  // Mark old active channels of this role as BANNED
+  await prisma.channel.updateMany({
+    where: { role, isActive: true },
+    data: { status: 'BANNED', isActive: false },
+  });
+
+  // Activate or create the replacement channel
+  const existing = await prisma.channel.findUnique({ where: { channelId: cleanId } });
+  if (existing) {
+    await prisma.channel.update({
+      where: { channelId: cleanId },
+      data: { role, status: 'LIVE', isActive: true },
+    });
+  } else {
+    await prisma.channel.create({
+      data: {
+        name: `NIKA ${role} (Recovered)`,
+        channelId: cleanId,
+        role,
+        status: 'LIVE',
+        isActive: true,
+        description: `Recovered ${role} Channel`,
+      },
+    });
+  }
+
+  if (role === 'VIP') {
+    if (asyncMigration) {
+      setActiveChannelId(cleanId);
+      return { role, newChannelId: cleanId, migrationQueued: true, totalActive: 0, sentCount: 0, failedCount: 0 };
+    }
+    const migration = await migrateSubscribersToNewChannel(cleanId);
+    return { role, newChannelId: cleanId, ...migration };
+  }
+
+  setActiveChannelByRole(role, cleanId);
+  if (role === 'SERVICE' || role === 'FREE') {
+    getPublicInviteLinkCache().clear();
+  }
+
+  return { role, newChannelId: cleanId, totalActive: 0, sentCount: 0, failedCount: 0 };
+};
+
+/**
+ * ទាញយក Invite Link សម្រាប់ Channel ឥតគិតថ្លៃ (ប្រើ cache ដើម្បីកុំឱ្យយឺត)
+ */
+export const getPublicChannelLink = async (channelId, telegram = bot.telegram) => {
+  if (!channelId) return null;
+  if (getPublicInviteLinkCache().has(channelId)) {
+    return getPublicInviteLinkCache().get(channelId);
+  }
+
+  try {
+    const inviteLink = await telegram.exportChatInviteLink(channelId);
+    if (inviteLink) {
+      getPublicInviteLinkCache().set(channelId, inviteLink);
+      return inviteLink;
+    }
+  } catch (err) {
+    logger.warn({ channelId, error: err.message }, '⚠️ មិនអាចទាញ Invite Link សម្រាប់ Channel {channelId}:');
+  }
+
+  return `https://t.me/c/${String(channelId).replace('-100', '')}`;
+};
+
+/**
+ * ទាញយក Link សម្រាប់ Channel ឥតគិតថ្លៃទាំង ២ (NIKA sevice & NIKA free)
+ */
+export const getFreeChannelLinks = async (telegram = bot.telegram) => {
+  const [serviceUrl, freeUrl] = await Promise.all([
+    getPublicChannelLink(getActiveServiceChannelId(), telegram),
+    getPublicChannelLink(getActiveFreeChannelId(), telegram),
+  ]);
+
+  return { serviceUrl, freeUrl };
+};
+
+/**
+ * ពិនិត្យស្ថានភាព Channel ទាំងអស់ក្នុង Database ដោយស្វ័យប្រវត្តិ (LIVE ឬ BANNED)
+ */
+export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
+  let checkedCount = 0;
+  let liveCount = 0;
+  let bannedCount = 0;
+
+  try {
+    const channels = await prisma.channel.findMany();
+    for (const ch of channels) {
+      checkedCount += 1;
+      let nextStatus = 'LIVE';
+      let detectedDiscussionId = ch.discussionChatId || null;
+      try {
+        const chatInfo = await telegram.getChat(ch.channelId);
+        if (chatInfo?.linked_chat_id) {
+          detectedDiscussionId = String(chatInfo.linked_chat_id);
+          if (ch.role !== 'STORAGE') {
+            await applyCommentOnlyGroupPermissions(detectedDiscussionId, telegram);
+          }
+        }
+        setChannelDiscussionId(ch.channelId, detectedDiscussionId);
+        liveCount += 1;
+      } catch {
+        setChannelDiscussionId(ch.channelId, null);
+        nextStatus = 'BANNED';
+        bannedCount += 1;
+      }
+
+      const nextIsActive = nextStatus === 'LIVE';
+      if (
+        ch.status !== nextStatus ||
+        ch.isActive !== nextIsActive ||
+        (detectedDiscussionId && detectedDiscussionId !== ch.discussionChatId)
+      ) {
+        await prisma.channel.update({
+          where: { id: ch.id },
+          data: {
+            status: nextStatus,
+            isActive: nextIsActive,
+            ...(detectedDiscussionId ? { discussionChatId: detectedDiscussionId } : {}),
+          },
+        });
+      }
+    }
+  } catch (err) {
+    logger.warn({ error: err.message }, '⚠️ Error checking channels health:');
+  }
+
+  return { checkedCount, liveCount, bannedCount };
+};

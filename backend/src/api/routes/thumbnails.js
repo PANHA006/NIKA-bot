@@ -10,6 +10,7 @@ import {
   updateTelegramVideoPosts,
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
+import { createCreateVideoUseCase } from '../../application/use-cases/createVideo.js';
 import { uploadDataUrlToObjectStorage } from '../../services/storageService.js';
 import {
   postPendingEpisodesToDiscussion,
@@ -20,23 +21,31 @@ import { sendServerError } from '../../utils/httpError.js';
 
 const router = Router();
 
-const getVideoSyncThreshold = () => {
-  const raw = Number(process.env.VIDEO_POST_SYNC_THRESHOLD);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 200;
-};
+const VALID_VIDEO_STATUSES = new Set(['ONGOING', 'COMPLETE']);
+
+const createVideoUseCase = createCreateVideoUseCase({
+  uploadMedia: uploadDataUrlToObjectStorage,
+  createThumbnailRecord: createVideoThumbnail,
+  syncEpisodes: syncEpisodesForVideo,
+  postToTargets: postVideoToTargets,
+});
 
 // GET /api/thumbnails - ទាញយកបញ្ជី Video Thumbnails ដោយគាំទ្រ Pagination និង Search
 router.get('/', async (req, res) => {
   try {
     const { page, limit, skip, search } = parsePaginationParams(req.query);
-    const where = search
-      ? {
-          OR: [
-            { videoTitle: { contains: search, mode: 'insensitive' } },
-            { description: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : {};
+    const statusParam = String(req.query.status || '').trim().toUpperCase();
+    const where = {
+      ...(VALID_VIDEO_STATUSES.has(statusParam) ? { status: statusParam } : {}),
+      ...(search
+        ? {
+            OR: [
+              { videoTitle: { contains: search, mode: 'insensitive' } },
+              { description: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -95,7 +104,7 @@ router.get('/storage-media', async (req, res) => {
 // POST /api/thumbnails - បង្កើត Thumbnail ថ្មី
 router.post('/', async (req, res) => {
   try {
-    const { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT' } = req.body;
+    const { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', status = 'ONGOING' } = req.body;
     if (!videoTitle || !videoThumbnail) {
       return res.status(400).json({
         success: false,
@@ -103,83 +112,25 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
-    const storedMedia = await uploadDataUrlToObjectStorage(videoThumbnail);
-    const resolvedThumbnail = storedMedia.url;
-
-    const record = await createVideoThumbnail({
-      videoTitle,
-      videoThumbnail: resolvedThumbnail,
-      description,
-    });
-
-    const episodes = Array.isArray(req.body.episodes) && req.body.episodes.length > 0
-      ? await syncEpisodesForVideo(record.id, req.body.episodes)
-      : [];
-
-    const targets = req.body.postTargets
-      ? {
-          bot: Boolean(req.body.postTargets.bot),
-          free: Boolean(req.body.postTargets.free),
-          vip: Boolean(req.body.postTargets.vip),
-          backup: Boolean(req.body.postTargets.backup),
-          storage: req.body.postTargets.storage !== false,
-        }
-      : req.body.postToChannel === false
-      ? { bot: false, free: false, vip: false, backup: false, storage: false }
-      : { bot: true, free: true, vip: true, backup: true, storage: true };
-
-    const anyTargetSelected =
-      targets.bot || targets.free || targets.vip || targets.backup || targets.storage;
-
-    // 🧵 បើផ្ញើទៅ Bot DM ហើយអ្នកទទួលច្រើន → ដាក់ក្នុង Queue ជំនួសការផ្ញើក្នុង Request
-    if (anyTargetSelected && targets.bot && jobQueue.isReady()) {
-      const botAudience = await prisma.user
-        .count({ where: { isBanned: false } })
-        .catch(() => 0);
-
-      if (botAudience > getVideoSyncThreshold()) {
-        const jobId = await jobQueue.enqueueVideoPost({
-          thumbnailId: record.id,
-          videoTitle,
-          videoThumbnail,
-          description,
-          sendAs: normalizedSendAs,
-          targets,
-        });
-
-        if (jobId) {
-          return res.status(201).json({
-            success: true,
-            data: record,
-            channelPosted: false,
-            queued: true,
-            jobId,
-            message: `បានដាក់ការផ្សាយវីដេអូទៅ ${botAudience} នាក់ក្នុងជួរ (Background)។`,
-            postResult: {
-              postedChannels: [],
-              failedChannels: [],
-              botSentCount: 0,
-              botFailedCount: 0,
-              sentPosts: [],
-            },
-          });
-        }
-      }
+    const normalizedStatus = String(status || 'ONGOING').trim().toUpperCase();
+    if (!VALID_VIDEO_STATUSES.has(normalizedStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: 'status ត្រូវតែជា ONGOING ឬ COMPLETE',
+      });
     }
 
-    const postResult = anyTargetSelected
-      ? await postVideoToTargets({
-          thumbnailId: record.id,
-          videoTitle,
-          videoThumbnail: resolvedThumbnail,
-          description,
-          sendAs: normalizedSendAs,
-          targets,
-        })
-      : { postedChannels: [], failedChannels: [], botSentCount: 0, botFailedCount: 0, sentPosts: [] };
+    const { record, episodes, postResult, channelPosted } = await createVideoUseCase({
+      videoTitle,
+      videoThumbnail,
+      description,
+      sendAs,
+      status: normalizedStatus,
+      postTargets: req.body.postTargets,
+      postToChannel: req.body.postToChannel,
+      episodes: req.body.episodes,
+    });
 
-    const channelPosted = postResult.postedChannels.length > 0;
     res.status(201).json({
       success: true,
       data: { ...record, episodes },
@@ -188,19 +139,6 @@ router.post('/', async (req, res) => {
     });
   } catch (error) {
     sendServerError(req, res, error, { field: 'message' });
-  }
-});
-
-// GET /api/thumbnails/storage-media - ទាញបញ្ជីវីដេអូពី Storage Channel
-router.get('/storage-media', async (req, res) => {
-  try {
-    const items = await prisma.storageMedia.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
-    return res.json({ success: true, data: items });
-  } catch (error) {
-    return sendServerError(req, res, error);
   }
 });
 
@@ -216,10 +154,15 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ Thumbnail នេះទេ' });
     }
 
-    const { videoTitle, videoThumbnail, description } = req.body || {};
+    const { videoTitle, videoThumbnail, description, status } = req.body || {};
     const cleanTitle = videoTitle !== undefined ? String(videoTitle).trim() : existing.videoTitle;
     const rawUrl = videoThumbnail !== undefined ? String(videoThumbnail).trim() : existing.videoThumbnail;
     const cleanDesc = description !== undefined ? String(description || '').trim() || null : existing.description;
+    const cleanStatus =
+      status !== undefined ? String(status).trim().toUpperCase() : existing.status || 'ONGOING';
+    if (!VALID_VIDEO_STATUSES.has(cleanStatus)) {
+      return res.status(400).json({ success: false, error: 'status ត្រូវតែជា ONGOING ឬ COMPLETE' });
+    }
     if (!cleanTitle || !rawUrl) {
       return res.status(400).json({ success: false, error: 'videoTitle និង videoThumbnail គឺចាំបាច់' });
     }
@@ -233,6 +176,7 @@ router.put('/:id', async (req, res) => {
         videoTitle: cleanTitle,
         videoThumbnail: cleanUrl,
         description: cleanDesc,
+        status: cleanStatus,
       },
     });
 
@@ -241,13 +185,28 @@ router.put('/:id', async (req, res) => {
       : undefined;
 
     const mediaChanged = cleanUrl !== existing.videoThumbnail;
-    const telegramSync = await updateTelegramVideoPosts({
-      sentPosts: existing.sentPosts || [],
-      videoTitle: cleanTitle,
-      videoThumbnail: cleanUrl,
-      description: cleanDesc,
-      mediaChanged,
-    });
+    const existingSentPosts = Array.isArray(existing.sentPosts) ? existing.sentPosts : [];
+    let telegramSync;
+    if (existingSentPosts.length > 50 && jobQueue.isReady()) {
+      await jobQueue.enqueueVideoUpdate({
+        sentPosts: existingSentPosts,
+        videoTitle: cleanTitle,
+        videoThumbnail: cleanUrl,
+        description: cleanDesc,
+        status: cleanStatus,
+        mediaChanged,
+      });
+      telegramSync = { queued: true, total: existingSentPosts.length };
+    } else {
+      telegramSync = await updateTelegramVideoPosts({
+        sentPosts: existingSentPosts,
+        videoTitle: cleanTitle,
+        videoThumbnail: cleanUrl,
+        description: cleanDesc,
+        status: cleanStatus,
+        mediaChanged,
+      });
+    }
 
     return res.json({
       success: true,
@@ -316,7 +275,14 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ Thumbnail នេះទេ' });
     }
 
-    const telegramSync = await deleteTelegramVideoPosts(existing.sentPosts || []);
+    const existingSentPosts = Array.isArray(existing.sentPosts) ? existing.sentPosts : [];
+    let telegramSync;
+    if (existingSentPosts.length > 50 && jobQueue.isReady()) {
+      await jobQueue.enqueueVideoDelete({ sentPosts: existingSentPosts });
+      telegramSync = { queued: true, total: existingSentPosts.length };
+    } else {
+      telegramSync = await deleteTelegramVideoPosts(existingSentPosts);
+    }
     await prisma.videoThumbnail.delete({ where: { id } });
     return res.json({ success: true, message: 'បានលុប Video Thumbnail ជោគជ័យ', telegramSync });
   } catch (error) {

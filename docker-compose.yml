@@ -90,6 +90,10 @@ services:
       # httpOnly cookie សម្រាប់ Dashboard — Secure ស្វ័យប្រវត្តិនៅ production
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       SUPPORT_ADMIN_USERNAME: ${SUPPORT_ADMIN_USERNAME:-users_your_baby}
+      BACKUP_SYNC_SECRET: ${BACKUP_SYNC_SECRET:-}
+      BACKUP_DIR: /backups
+    volumes:
+      - backups_data:/backups
     healthcheck:
       test: ["CMD", "node", "scripts/healthcheck.js"]
       interval: 30s

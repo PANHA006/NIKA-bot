@@ -126,21 +126,31 @@ export function validateThumbnailInput({ videoTitle, videoThumbnail } = {}) {
 /**
  * Normalize thumbnail form state into API payload.
  */
+export function getVideoStatusMeta(status) {
+  const normalized = String(status || 'ONGOING').toUpperCase();
+  if (normalized === 'COMPLETE') {
+    return { label: '✅ Complete', className: 'mat-chip-success' };
+  }
+  return { label: '⏳ Ongoing', className: 'mat-chip-amber' };
+}
+
 export function buildThumbnailPayload({
   videoTitle,
   videoThumbnail,
   description = '',
+  status = 'ONGOING',
   sendAs = 'DOCUMENT',
-  postTargets = { bot: true, free: true, vip: true, backup: true },
+  postTargets = { bot: false, free: true, vip: true, backup: true },
   episodes,
 } = {}) {
   const payload = {
     videoTitle: String(videoTitle || '').trim(),
     videoThumbnail: String(videoThumbnail || '').trim(),
     description: typeof description === 'string' ? description.trim() : '',
+    status: String(status || 'ONGOING').toUpperCase() === 'COMPLETE' ? 'COMPLETE' : 'ONGOING',
     sendAs: String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT',
     postTargets: {
-      bot: Boolean(postTargets?.bot),
+      bot: false,
       free: Boolean(postTargets?.free),
       vip: Boolean(postTargets?.vip),
       backup: Boolean(postTargets?.backup),

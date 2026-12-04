@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
-# ដំឡើង OpenSSL សម្រាប់ដំណើរការ Prisma Client
-RUN apk add --no-cache openssl
+# ដំឡើង OpenSSL និង postgresql16-client (pg_dump សម្រាប់ On-Demand Backup)
+RUN apk add --no-cache openssl postgresql16-client
 
 WORKDIR /app
 

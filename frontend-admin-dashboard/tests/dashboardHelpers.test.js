@@ -9,6 +9,7 @@ import {
   getEndpointsForTab,
   getPaymentStatusMeta,
   getUserActivityStatus,
+  getVideoStatusMeta,
   validateThumbnailInput,
   validateUserInput,
 } from '../src/utils/dashboardHelpers.js';
@@ -115,10 +116,13 @@ describe('thumbnail form helpers', () => {
         videoTitle: 'My Video',
         videoThumbnail: 'https://example.com/thumb.jpg',
         description: 'Desc',
+        status: 'ONGOING',
         sendAs: 'DOCUMENT',
-        postTargets: { bot: true, free: true, vip: false, backup: true },
+        postTargets: { bot: false, free: true, vip: false, backup: true },
       }
     );
+    assert.equal(getVideoStatusMeta('COMPLETE').label, '✅ Complete');
+    assert.equal(getVideoStatusMeta('ONGOING').label, '⏳ Ongoing');
   });
 });
 

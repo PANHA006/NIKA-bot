@@ -1,11 +1,44 @@
+# Dependencies
 node_modules/
 backend/node_modules/
 frontend-admin-dashboard/node_modules/
+
+# Build outputs
 dist/
 frontend-admin-dashboard/dist/
+
+# Environment files (រក្សា .env.example)
 .env
+.env.*
+!.env.example
 backend/.env
+backend/.env.*
+!backend/.env.example
+frontend-admin-dashboard/.env
+frontend-admin-dashboard/.env.*
+
+# Logs & Test coverage
 *.log
-.DS_Store
-.workbuddy-ai/
+npm-debug.log*
+coverage/
+.nyc_output/
+.eslintcache
+
+# Backups & Database dumps
 backups/
+*.sql.gz
+*.dump
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# AI / Local workspace metadata
+.workbuddy-ai/
+
+# Markdown docs (រក្សាទុកតែ README.md)
+*.md
+!README.md
+!**/README.md

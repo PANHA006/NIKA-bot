@@ -9,6 +9,7 @@ import usersRouter from './routes/users.js';
 import thumbnailsRouter from './routes/thumbnails.js';
 import statsRouter from './routes/stats.js';
 import paymentRouter from './routes/payment.js';
+import backupRouter from './routes/backup.js';
 import channelsRouter from './routes/channels.js';
 import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
@@ -195,6 +196,9 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
 
   // Payment Routes (/webhook is public, admin endpoints are protected inside router)
   app.use('/api/payment', paymentRouter);
+
+  // Backup & Windows Auto-Sync Routes
+  app.use('/api/backup', backupRouter);
 
   // Unknown API route → JSON 404 (ជំនួស HTML)
   app.use('/api', (req, res) => {

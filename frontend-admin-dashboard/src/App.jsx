@@ -8,7 +8,7 @@ import PaymentsTable from './components/PaymentsTable.jsx';
 import ChannelsPage from './components/ChannelsPage.jsx';
 import ChannelModal from './components/ChannelModal.jsx';
 import RecoveryTab from './components/RecoveryTab.jsx';
-import ThumbnailsTab from './components/ThumbnailsTab.jsx';
+import ThumbnailsTab from './features/videos/ThumbnailsTab.jsx';
 import { apiFetch, logoutAdmin } from './api.js';
 import { buildPaginationQuery, getEndpointsForTab } from './utils/dashboardHelpers.js';
 
@@ -423,6 +423,7 @@ export default function App() {
               paymentsSummary={paymentsSummary}
               channels={channels}
               thumbnails={thumbnails}
+              onUnauthorized={handleUnauthorized}
               onNavigate={(tab) => {
                 if (tab === 'channels-recovery') {
                   setActiveTab('channels');

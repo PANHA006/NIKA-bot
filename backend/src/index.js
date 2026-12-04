@@ -15,11 +15,14 @@ import {
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
 import {
+  deleteTelegramVideoPosts,
+  migrateSubscribersToNewChannel,
   postVideoToTargets,
   repostMissingVideosToChannel,
   seedDefaultChannelsIfEmpty,
   loadActiveChannelsFromDb,
   checkAllChannelsHealth,
+  updateTelegramVideoPosts,
 } from './services/channelService.js';
 import {
   ingestEpisodeFromStorageComment,
@@ -214,12 +217,22 @@ const launchBot = async () => {
           videoTitle: payload.videoTitle,
           videoThumbnail: payload.videoThumbnail,
           description: payload.description,
+          status: payload.status,
           sendAs: payload.sendAs,
           targets: payload.targets,
         });
       },
+      onVideoUpdate: async (payload) => {
+        await updateTelegramVideoPosts(payload);
+      },
+      onVideoDelete: async (payload) => {
+        await deleteTelegramVideoPosts(payload.sentPosts || []);
+      },
       onChannelSync: async (payload) => {
         await repostMissingVideosToChannel(payload);
+      },
+      onChannelMigrate: async (payload) => {
+        await migrateSubscribersToNewChannel(payload.newChannelId);
       },
     });
 

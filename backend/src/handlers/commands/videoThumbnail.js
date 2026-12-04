@@ -38,9 +38,12 @@ export const buildVideoListView = ({ items = [], total = 0, page = 1, totalPages
     `📄 ទំព័រទី <b>${page}</b> នៃ <b>${totalPages}</b>\n\n` +
     `👉 <i>សូមចុចលើចំណងជើងវីដេអូខាងក្រោមដើម្បីមើលរូបភាព និងព័ត៌មានលម្អិត៖</i>`;
 
-  const rows = items.map((item) => [
-    Markup.button.callback(`🎬 ${truncateLabel(item.videoTitle)}`, `vid_view:${item.id}:${page}`),
-  ]);
+  const rows = items.map((item) => {
+    const icon = String(item.status || 'ONGOING').toUpperCase() === 'COMPLETE' ? '✅' : '⏳';
+    return [
+      Markup.button.callback(`${icon} ${truncateLabel(item.videoTitle)}`, `vid_view:${item.id}:${page}`),
+    ];
+  });
 
   if (totalPages > 1) {
     const navRow = [];
@@ -156,7 +159,7 @@ export const videoViewHandler = async (
   actionRows.push([Markup.button.callback('⬅️ ត្រឡប់ទៅបញ្ជីវីដេអូ', `vid_back:${page}`)]);
 
   const keyboard = Markup.inlineKeyboard(actionRows);
-  const baseCaption = buildVideoCaption(video.videoTitle, video.description);
+  const baseCaption = buildVideoCaption(video.videoTitle, video.description, video.status);
   const caption = appendFreeAdFooter(baseCaption, { isVip: Boolean(subStatus.hasAccess) });
   const { mediaInput } = parseMediaInput(video.videoThumbnail);
   const sendAsPhoto = String(video.sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO';

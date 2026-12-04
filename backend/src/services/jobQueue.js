@@ -10,7 +10,10 @@ import { logger } from '../utils/logger.js';
  */
 
 export const VIDEO_POST_QUEUE = 'video.post';
+export const VIDEO_UPDATE_QUEUE = 'video.update_posts';
+export const VIDEO_DELETE_QUEUE = 'video.delete_posts';
 export const CHANNEL_SYNC_QUEUE = 'channel.sync_videos';
+export const CHANNEL_MIGRATE_QUEUE = 'channel.migrate_vip';
 
 const state = {
   boss: null,
@@ -57,7 +60,10 @@ export const startJobQueue = async ({
 
       await boss.start();
       await boss.createQueue(VIDEO_POST_QUEUE);
+      await boss.createQueue(VIDEO_UPDATE_QUEUE);
+      await boss.createQueue(VIDEO_DELETE_QUEUE);
       await boss.createQueue(CHANNEL_SYNC_QUEUE);
+      await boss.createQueue(CHANNEL_MIGRATE_QUEUE);
 
       state.boss = boss;
       state.ready = true;
@@ -82,23 +88,29 @@ export const startJobQueue = async ({
  * @param {(payload: object) => Promise<void>} handlers.onBroadcast
  * @param {(payload: object) => Promise<void>} handlers.onVideoPost
  */
-export const registerJobWorkers = async ({ onVideoPost, onChannelSync } = {}) => {
+export const registerJobWorkers = async ({
+  onVideoPost,
+  onVideoUpdate,
+  onVideoDelete,
+  onChannelSync,
+  onChannelMigrate,
+} = {}) => {
   if (!state.ready || !state.boss) return false;
 
   try {
-    if (typeof onVideoPost === 'function') {
-      const id = await state.boss.work(VIDEO_POST_QUEUE, { batchSize: 1 }, async (jobs) => {
-        for (const job of jobs) {
-          await onVideoPost(job.data);
-        }
-      });
-      state.workerIds.push(id);
-    }
+    const handlers = [
+      [VIDEO_POST_QUEUE, onVideoPost],
+      [VIDEO_UPDATE_QUEUE, onVideoUpdate],
+      [VIDEO_DELETE_QUEUE, onVideoDelete],
+      [CHANNEL_SYNC_QUEUE, onChannelSync],
+      [CHANNEL_MIGRATE_QUEUE, onChannelMigrate],
+    ];
 
-    if (typeof onChannelSync === 'function') {
-      const id = await state.boss.work(CHANNEL_SYNC_QUEUE, { batchSize: 1 }, async (jobs) => {
+    for (const [queueName, handler] of handlers) {
+      if (typeof handler !== 'function') continue;
+      const id = await state.boss.work(queueName, { batchSize: 1 }, async (jobs) => {
         for (const job of jobs) {
-          await onChannelSync(job.data);
+          await handler(job.data);
         }
       });
       state.workerIds.push(id);
@@ -123,9 +135,24 @@ export const jobQueue = {
     return state.boss.send(VIDEO_POST_QUEUE, payload, defaultJobOptions());
   },
 
+  enqueueVideoUpdate: async (payload) => {
+    if (!state.ready || !state.boss) return null;
+    return state.boss.send(VIDEO_UPDATE_QUEUE, payload, defaultJobOptions());
+  },
+
+  enqueueVideoDelete: async (payload) => {
+    if (!state.ready || !state.boss) return null;
+    return state.boss.send(VIDEO_DELETE_QUEUE, payload, defaultJobOptions());
+  },
+
   enqueueChannelSync: async (payload) => {
     if (!state.ready || !state.boss) return null;
     return state.boss.send(CHANNEL_SYNC_QUEUE, payload, defaultJobOptions());
+  },
+
+  enqueueChannelMigration: async (payload) => {
+    if (!state.ready || !state.boss) return null;
+    return state.boss.send(CHANNEL_MIGRATE_QUEUE, payload, defaultJobOptions());
   },
 };
 

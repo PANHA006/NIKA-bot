@@ -39,6 +39,11 @@ enum ChannelStatus {
   BANNED
 }
 
+enum VideoStatus {
+  ONGOING
+  COMPLETE
+}
+
 model User {
   id            Int            @id @default(autoincrement())
   telegramId    String         @unique @map("telegram_id")
@@ -54,6 +59,8 @@ model User {
   subscriptions Subscription[]
 
   @@index([lastActive])
+  @@index([isBanned])
+  @@index([createdAt])
   @@map("users")
 }
 
@@ -113,6 +120,8 @@ model Payment {
 
   @@index([userId, status])
   @@index([transactionRef])
+  @@index([status, createdAt])
+  @@index([createdAt])
   @@map("payments")
 }
 
@@ -136,12 +145,15 @@ model VideoThumbnail {
   videoTitle     String         @map("video_title")
   videoThumbnail String         @map("video_thumbnail")
   description    String?        @map("description")
+  status         VideoStatus    @default(ONGOING) @map("status")
   sendAs         String         @default("DOCUMENT") @map("send_as") // "DOCUMENT" ឬ "PHOTO"
   sentPosts      Json?          @map("sent_posts") // [{ chatId, messageId, method, targetType, discussionChatId?, discussionMessageId? }]
   episodes       VideoEpisode[]
   createdAt      DateTime       @default(now()) @map("create_at")
   updatedAt      DateTime       @updatedAt @map("update_at")
 
+  @@index([status, createdAt])
+  @@index([createdAt])
   @@map("video_thumbnail")
 }
 
@@ -181,6 +193,7 @@ model StorageMedia {
 
   @@unique([channelId, messageId])
   @@index([isAssigned, createdAt])
+  @@index([createdAt])
   @@map("storage_media")
 }
 
