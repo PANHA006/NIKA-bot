@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
-# ដំឡើង OpenSSL និង postgresql16-client (pg_dump សម្រាប់ On-Demand Backup)
-RUN apk add --no-cache openssl postgresql16-client
+# ដំឡើង OpenSSL និង postgresql-client (pg_dump សម្រាប់ On-Demand Backup)
+RUN apk add --no-cache openssl postgresql-client
 
 WORKDIR /app
 
