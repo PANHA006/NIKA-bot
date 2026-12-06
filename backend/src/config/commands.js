@@ -1,4 +1,6 @@
 import { logger } from '../utils/logger.js';
+import { syncBotDescription } from '../services/botProfileService.js';
+import { BASE_PRICES, formatUsdShort } from './pricing.js';
 
 /**
  * បញ្ជី Commands សម្រាប់បង្ហាញលើ Telegram Bot Menu Button
@@ -7,9 +9,13 @@ import { logger } from '../utils/logger.js';
 export const BOT_COMMANDS = [
   { command: 'start', description: '🚀 ចាប់ផ្ដើម និងមើលស្ថានភាពគណនី' },
   { command: 'join_channel', description: '📢 ទទួល Link ចូល VIP Channel' },
-  { command: 'buy_channel', description: '💳 ជាវកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត)' },
+  {
+    command: 'buy_channel',
+    description: `💳 ជាវកញ្ចប់ VIP (${formatUsdShort(BASE_PRICES.MONTHLY)}/ខែ ឬ ${formatUsdShort(BASE_PRICES.LIFETIME)}/មួយជីវិត)`,
+  },
   { command: 'profile', description: '👤 មើលព័ត៌មានគណនី និងថ្ងៃផុតកំណត់' },
   { command: 'video_thumbnail', description: '🖼️ ទាញយក Thumbnail & ព័ត៌មានវីដេអូ' },
+  { command: 'share', description: '📤 ចែករំលែក Bot ទៅមិត្តភក្តិ' },
   { command: 'help', description: '📖 បង្ហាញមជ្ឈមណ្ឌលជំនួយ' },
   { command: 'admin', description: '📞 ទំនាក់ទំនង Admin (Customer Support)' },
 ];
@@ -25,4 +31,5 @@ export const registerBotMenuCommands = async (bot) => {
   } catch (error) {
     logger.warn({ error: error.message }, 'Could not register Bot commands menu (check BOT_TOKEN):');
   }
+  await syncBotDescription(bot, { force: true }).catch(() => {});
 };

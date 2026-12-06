@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BOT_COMMANDS } from '../src/config/commands.js';
 
 describe('Bot Menu Commands config', () => {
-  it('defines all 7 expected menu commands in valid Telegram format', () => {
+  it('defines all 8 expected menu commands in valid Telegram format', () => {
     const names = BOT_COMMANDS.map((c) => c.command);
     assert.deepEqual(names, [
       'start',
@@ -11,6 +11,7 @@ describe('Bot Menu Commands config', () => {
       'buy_channel',
       'profile',
       'video_thumbnail',
+      'share',
       'help',
       'admin',
     ]);

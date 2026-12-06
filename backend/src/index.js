@@ -75,7 +75,7 @@ import {
   paymentAdminHandler,
 } from './handlers/commands/payment.js';
 import { myChannelCommandHandler } from './handlers/commands/mychannel.js';
-import { contactAdminHandler } from './handlers/commands/support.js';
+import { contactAdminHandler, shareCommandHandler } from './handlers/commands/support.js';
 import { textMessageHandler } from './handlers/messages/welcome.js';
 
 // ១. ចុះឈ្មោះ Middlewares
@@ -155,6 +155,7 @@ bot.command('buy_channel', paymentCommandHandler);
 bot.command('mychannel', myChannelCommandHandler);
 bot.command('join_channel', myChannelCommandHandler);
 bot.command('admin', contactAdminHandler);
+bot.command('share', shareCommandHandler);
 
 // ៣. ចុះឈ្មោះ Button Callback Handlers (Inline Buttons)
 bot.action('btn_welcome', welcomeButtonHandler);

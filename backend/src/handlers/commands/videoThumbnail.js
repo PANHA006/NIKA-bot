@@ -11,6 +11,7 @@ import {
   parseMediaInput,
 } from '../../services/channelService.js';
 import { appendFreeAdFooter } from '../../utils/freeAdFooter.js';
+import { BASE_PRICES, formatUsdShort } from '../../config/pricing.js';
 
 const PAGE_LIMIT = 10;
 
@@ -27,7 +28,7 @@ export const buildVideoListView = ({ items = [], total = 0, page = 1, totalPages
     return {
       text: '📭 <b>មិនទាន់មានវីដេអូនៅឡើយទេ</b>\n\nសូមរង់ចាំ Admin បន្ថែមវីដេអូថ្មីៗឆាប់ៗនេះ!',
       keyboard: Markup.inlineKeyboard([
-        [Markup.button.callback('💳 ទិញកញ្ចប់ VIP ($1 / $5)', 'btn_view_plans')],
+        [Markup.button.callback(`💳 ទិញកញ្ចប់ VIP (${formatUsdShort(BASE_PRICES.MONTHLY)} / ${formatUsdShort(BASE_PRICES.LIFETIME)})`, 'btn_view_plans')],
         [Markup.button.callback('📞 ទំនាក់ទំនង Admin', 'btn_pay_admin')],
       ]),
     };
@@ -150,7 +151,12 @@ export const videoViewHandler = async (
     actionRows.push([Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteRes.inviteLink)]);
   } else {
     const freeLinks = await getFreeLinks();
-    const freeRow = [Markup.button.callback('💳 ទិញកញ្ចប់ VIP ($1 / $5)', 'btn_view_plans')];
+    const freeRow = [
+      Markup.button.callback(
+        `💳 ទិញកញ្ចប់ VIP (${formatUsdShort(BASE_PRICES.MONTHLY)} / ${formatUsdShort(BASE_PRICES.LIFETIME)})`,
+        'btn_view_plans'
+      ),
+    ];
     if (freeLinks?.freeUrl) {
       freeRow.push(Markup.button.url('🎬 ចូល Free Channel', freeLinks.freeUrl));
     }

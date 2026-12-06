@@ -6,6 +6,7 @@ import {
   SERVICE_CHANNEL_ID,
   FREE_CHANNEL_ID,
 } from '../../services/channelService.js';
+import { BASE_PRICES, formatUsdShort } from '../../config/pricing.js';
 
 /**
  * Escape HTML special characters for Telegram HTML parse_mode
@@ -58,8 +59,8 @@ export const buildNotSubscribedMessage = (firstName = 'សមាជិក') => {
     `⚠️ <b>សួស្ដី ${safeName}! អ្នកមិនទាន់ជាសមាជិក VIP នៅឡើយទេ</b>\n\n` +
     `<blockquote>` +
     `💎 <b>សមាជិកភាព:</b> ⚪ Free User (ឬកញ្ចប់បានផុតកំណត់)\n` +
-    `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly ($1 / ខែ)\n` +
-    `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime ($5 មួយជីវិត)\n` +
+    `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly (${formatUsdShort(BASE_PRICES.MONTHLY)} / ខែ)\n` +
+    `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime (${formatUsdShort(BASE_PRICES.LIFETIME)} មួយជីវិត)\n` +
     `🎁 <b>Channel ឥតគិតថ្លៃ:</b> អាចចូល NIKA Service & NIKA Free បានភ្លាមៗ` +
     `</blockquote>\n\n` +
     `👉 <b>ចុចប៊ូតុង "🚀 ចូលរួម VIP Channel ឥឡូវនេះ" ដើម្បីជាវកញ្ចប់ VIP៖</b>`

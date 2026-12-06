@@ -18,6 +18,8 @@ import {
 } from '../../services/episodeService.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
+import { bot } from '../../config/bot.js';
+import { syncBotDescription } from '../../services/botProfileService.js';
 
 const router = Router();
 
@@ -130,6 +132,8 @@ router.post('/', async (req, res) => {
       postToChannel: req.body.postToChannel,
       episodes: req.body.episodes,
     });
+
+    syncBotDescription(bot).catch(() => {});
 
     res.status(201).json({
       success: true,
@@ -257,6 +261,7 @@ router.delete('/:id/episodes/:epId', async (req, res) => {
     await prisma.videoEpisode.deleteMany({
       where: { id: epId, videoId: id },
     });
+    syncBotDescription(bot).catch(() => {});
     return res.json({ success: true });
   } catch (error) {
     return sendServerError(req, res, error);
@@ -284,6 +289,7 @@ router.delete('/:id', async (req, res) => {
       telegramSync = await deleteTelegramVideoPosts(existingSentPosts);
     }
     await prisma.videoThumbnail.delete({ where: { id } });
+    syncBotDescription(bot).catch(() => {});
     return res.json({ success: true, message: 'បានលុប Video Thumbnail ជោគជ័យ', telegramSync });
   } catch (error) {
     return sendServerError(req, res, error);

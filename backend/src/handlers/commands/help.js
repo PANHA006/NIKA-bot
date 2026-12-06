@@ -1,5 +1,7 @@
 import { Markup } from 'telegraf';
 import { getAdminContactInfo } from './support.js';
+import { BASE_PRICES, formatUsdShort } from '../../config/pricing.js';
+import { getEffectivePricingForUser } from '../../services/promotionService.js';
 
 const BACK_BUTTON_ROW = [Markup.button.callback('🔙 ត្រឡប់ទៅម៉ឺនុយជំនួយ', 'help_back')];
 
@@ -24,15 +26,18 @@ export const getHelpKeyboard = () => {
  * បង្កើតខ្លឹមសារម៉ឺនុយមេ /help (ប្រើរួមគ្នារវាង helpCommandHandler និង helpBackHandler)
  */
 export const buildMainHelpMessage = () => {
+  const mPrice = formatUsdShort(BASE_PRICES.MONTHLY);
+  const lPrice = formatUsdShort(BASE_PRICES.LIFETIME);
   return (
     `📖 <b>មជ្ឈមណ្ឌលជំនួយ និងការណែនាំ (Help Center)</b>\n\n` +
     `សូមស្វាគមន៍មកកាន់មគ្គុទ្ទេសក៍ប្រើប្រាស់ Bot! ខាងក្រោមនេះជាបញ្ជី Commands សំខាន់ៗ៖\n\n` +
     `<blockquote>` +
     `🚀 /start - ចាប់ផ្ដើម និងមើលស្ថានភាពគណនី\n` +
     `📢 /join_channel - ទទួល Link ចូល VIP Channel\n` +
-    `💳 /buy_channel - ជាវកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត)\n` +
+    `💳 /buy_channel - ជាវកញ្ចប់ VIP (${mPrice}/ខែ ឬ ${lPrice}/មួយជីវិត)\n` +
     `👤 /profile - មើលព័ត៌មានគណនី និងថ្ងៃផុតកំណត់\n` +
     `🖼️ /video_thumbnail - ទាញយក Thumbnail & ព័ត៌មានវីដេអូ\n` +
+    `📤 /share - ចែករំលែក Bot ទៅមិត្តភក្តិ\n` +
     `📖 /help - បង្ហាញមជ្ឈមណ្ឌលជំនួយ\n` +
     `📞 /admin - ទំនាក់ទំនង Admin (Customer Support)` +
     `</blockquote>\n\n` +
@@ -57,13 +62,16 @@ export const helpCommandHandler = async (ctx) => {
  * ១. ជំនួយ VIP Channel (/mychannel)
  */
 export const helpChannelHandler = async (ctx) => {
+  const pricing = await getEffectivePricingForUser(ctx.from?.id).catch(() => null);
+  const mPrice = formatUsdShort(pricing?.monthly?.effectivePrice ?? BASE_PRICES.MONTHLY);
+  const lPrice = formatUsdShort(pricing?.lifetime?.effectivePrice ?? BASE_PRICES.LIFETIME);
   const message =
     `📢 <b>ការណែនាំអំពី VIP Channel:</b>\n\n` +
     `<blockquote>` +
     `1️⃣ ចុចប៊ូតុង <b>📢 VIP Channel</b> ឬវាយ /join_channel\n` +
     `2️⃣ ប្រសិនបើអ្នកមាន VIP សកម្ម Bot នឹងបង្កើត <b>One-Time Invite Link</b> ថ្មីជូនភ្លាម\n` +
     `3️⃣ Link ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់ និងមានសុពលភាព ២៤ ម៉ោង\n` +
-    `4️⃣ បើមិនទាន់ជាវ VIP អ្នកអាចចុចជាវកញ្ចប់ $1/ខែ ឬ $5/មួយជីវិត ផ្ទាល់ពីទីនោះបាន` +
+    `4️⃣ បើមិនទាន់ជាវ VIP អ្នកអាចចុចជាវកញ្ចប់ ${mPrice}/ខែ ឬ ${lPrice}/មួយជីវិត ផ្ទាល់ពីទីនោះបាន` +
     `</blockquote>`;
 
   await editSubHelpPage(ctx, message);
@@ -73,18 +81,21 @@ export const helpChannelHandler = async (ctx) => {
  * ២. ជំនួយការបង់ប្រាក់ (KHQR ស្វ័យប្រវត្តិ)
  */
 export const helpPayHandler = async (ctx) => {
+  const pricing = await getEffectivePricingForUser(ctx.from?.id).catch(() => null);
+  const mPrice = formatUsdShort(pricing?.monthly?.effectivePrice ?? BASE_PRICES.MONTHLY);
+  const lPrice = formatUsdShort(pricing?.lifetime?.effectivePrice ?? BASE_PRICES.LIFETIME);
   const message =
     `💳 <b>ការណែនាំអំពីការបង់ប្រាក់ (KHQR ស្វ័យប្រវត្តិ):</b>\n\n` +
     `<blockquote>` +
     `1️⃣ ចុចប៊ូតុង <b>💳 Buy VIP</b> ឬវាយ /buy_channel\n` +
-    `2️⃣ ជ្រើសរើសកញ្ចប់ <b>$1/ខែ</b> ឬ <b>$5/មួយជីវិត</b>\n` +
-    `3️⃣ ថត Screen ឬ Save រូប QR Card រួចស្កេនបង់ប្រាក់តាម App ធនាគារ (ABA, Bakong...)\n` +
+    `2️⃣ ជ្រើសរើសកញ្ចប់ 🌟 VIP 1 ខែ (<b>${mPrice}</b>) ឬ 👑 មួយជីវិត (<b>${lPrice}</b>)\n` +
+    `3️⃣ ស្កេន QR Code តាម App ធនាគារ (ABA, Bakong, ACLEDA...)\n` +
     `4️⃣ បង់រួចរាល់ ចុចប៊ូតុង <b>🔄 ខ្ញុំបានបង់ប្រាក់រួចរាល់</b> ដើម្បីទទួល Invite Link ភ្លាមៗ!\n` +
-    `💡 <i>បើមាន VIP ១ ខែស្រាប់ ការទិញ $1 បន្ថែមនឹងបូកសុពលភាព +៣០ ថ្ងៃទៀត។</i>` +
+    `💡 <i>បើមាន VIP ១ ខែស្រាប់ ការទិញបន្ថែមនឹងបូកសុពលភាព +៣០ ថ្ងៃទៀត។</i>` +
     `</blockquote>`;
 
   await editSubHelpPage(ctx, message, [
-    [Markup.button.callback('🛒 មើលកញ្ចប់ VIP ($1 / $5)', 'btn_view_plans')],
+    [Markup.button.callback(`🛒 មើលកញ្ចប់ VIP (${mPrice} / ${lPrice})`, 'btn_view_plans')],
   ]);
 };
 

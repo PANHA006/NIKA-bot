@@ -11,7 +11,7 @@ import {
 } from '../../services/channelService.js';
 import { mainMenuKeyboard } from '../../config/keyboards.js';
 import { getEffectivePricingForUser } from '../../services/promotionService.js';
-import { formatUsdFull } from '../../config/pricing.js';
+import { BASE_PRICES, formatUsdFull, formatUsdShort } from '../../config/pricing.js';
 import { paymentCommandHandler } from './payment.js';
 import { buildFreeTrialButton } from './support.js';
 import {
@@ -144,7 +144,10 @@ export const checkSubscriptionButtonHandler = async (ctx) => {
       );
     } else {
       const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleString('km-KH') : 'N/A';
-      const planLabel = subStatus.planType === 'TRIAL' ? '🎁 VIP Free Trial (១ ថ្ងៃ)' : '🌟 VIP Monthly ($1/ខែ)';
+      const planLabel =
+        subStatus.planType === 'TRIAL'
+          ? '🎁 VIP Free Trial (១ ថ្ងៃ)'
+          : `🌟 VIP Monthly (${formatUsdShort(BASE_PRICES.MONTHLY)}/ខែ)`;
       await ctx.reply(
         `🌟 <b>ស្ថានភាពសមាជិកភាព:</b>\n\n` +
         `<blockquote>` +
@@ -235,7 +238,7 @@ export const freeTrialEndedButtonHandler = async (ctx) => {
   await ctx.reply(
     `⌛ <b>Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ!</b>\n\n` +
       `សិទ្ធិ Free Trial អាចប្រើបានតែ ១ ដងគត់សម្រាប់គណនីនីមួយៗ។\n` +
-      `👉 សូមជាវកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត) ដើម្បីចូលទស្សនាបន្ត!`,
+      `👉 សូមជាវកញ្ចប់ VIP (${formatUsdShort(BASE_PRICES.MONTHLY)}/ខែ ឬ ${formatUsdShort(BASE_PRICES.LIFETIME)}/មួយជីវិត) ដើម្បីចូលទស្សនាបន្ត!`,
     {
       parse_mode: 'HTML',
       ...Markup.inlineKeyboard([

@@ -4,6 +4,7 @@ import {
   hasUsedFreeTrial,
 } from '../../services/paymentService.js';
 import { getSupportSettingsSync } from '../../services/supportSettingsService.js';
+import { buildShareMessage, getLibraryStats } from '../../services/botProfileService.js';
 
 export const buildFreeTrialButton = (trialUsed) =>
   trialUsed
@@ -77,3 +78,38 @@ export const contactAdminHandler = async (ctx) => {
     ...getSupportKeyboard({ showFreeTrial, trialUsed }),
   });
 };
+
+export const createShareCommandHandler = ({
+  getStats = getLibraryStats,
+  defaultUsername = process.env.BOT_USERNAME || 'nika_plus_bot',
+} = {}) => {
+  return async (ctx) => {
+    if (ctx.callbackQuery) {
+      await ctx.answerCbQuery().catch(() => {});
+    }
+
+    let botUsername = ctx.botInfo?.username || defaultUsername;
+    if (!botUsername && ctx.telegram?.getMe) {
+      try {
+        const me = await ctx.telegram.getMe();
+        botUsername = me?.username || defaultUsername;
+      } catch {
+        botUsername = defaultUsername;
+      }
+    }
+
+    const stats = await getStats();
+    const message = buildShareMessage({ botUsername, ...stats });
+    const cleanUser = String(botUsername).replace(/^@/, '').trim();
+    const botUrl = `https://t.me/${cleanUser}`;
+    const shareText = `🎬 NIKA VIP Private Channel (${stats.videoCount} រឿង HD) • សាក Free ១ ថ្ងៃ!`;
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(botUrl)}&text=${encodeURIComponent(shareText)}`;
+
+    await ctx.reply(message, {
+      parse_mode: 'HTML',
+      ...Markup.inlineKeyboard([[Markup.button.url('📤 ចែករំលែក Bot ទៅមិត្តភក្តិ', shareUrl)]]),
+    });
+  };
+};
+
+export const shareCommandHandler = createShareCommandHandler();
