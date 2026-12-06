@@ -672,6 +672,41 @@ export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegr
 };
 
 /**
+ * ពិនិត្យ User ១ នាក់ ហើយដកចេញពី VIP Channel/Group បើពួកគេនៅជាសមាជិកធម្មតា (member/restricted)
+ */
+export const ensureNonVipRemovedFromVipChats = async (
+  telegramId,
+  {
+    telegram = bot.telegram,
+    getVipChats = getActiveVipChatIds,
+    removeFromVip = removeUserFromVipChats,
+    vipChatIds: preloadedChatIds = null,
+  } = {}
+) => {
+  const numericUserId = Number(telegramId);
+  if (!Number.isFinite(numericUserId)) return { removed: false };
+
+  const vipChatIds = preloadedChatIds || (await getVipChats());
+  if (!vipChatIds || vipChatIds.length === 0) return { removed: false };
+
+  for (const chatId of vipChatIds) {
+    try {
+      const member = await withTelegramRetry(() =>
+        telegram.getChatMember(chatId, numericUserId)
+      );
+      if (member?.status === 'member' || member?.status === 'restricted') {
+        const { removedChats } = await removeFromVip(String(telegramId), { telegram });
+        return { removed: removedChats > 0, removedChats };
+      }
+    } catch {
+      // User not in chat or chat inaccessible — continue checking remaining chats
+    }
+  }
+
+  return { removed: false };
+};
+
+/**
  * ស្កេន User ដែលគ្មានសិទ្ធិ VIP (Free ឬ Expired) ក្នុង DB ហើយដកចេញពី VIP Channel/Group បើពួកគេនៅជាសមាជិក
  */
 export const purgeNonVipMembersFromVipChats = async ({
@@ -702,23 +737,12 @@ export const purgeNonVipMembersFromVipChats = async ({
 
     let removedUsers = 0;
     for (const user of nonVipUsers || []) {
-      const numericUserId = Number(user.telegramId);
-      if (!Number.isFinite(numericUserId)) continue;
-
-      for (const chatId of vipChatIds) {
-        try {
-          const member = await withTelegramRetry(() =>
-            telegram.getChatMember(chatId, numericUserId)
-          );
-          if (member?.status === 'member' || member?.status === 'restricted') {
-            const { removedChats } = await removeFromVip(user.telegramId, { telegram });
-            if (removedChats > 0) removedUsers += 1;
-            break;
-          }
-        } catch {
-          // User not in chat or chat inaccessible — continue checking remaining chats/users
-        }
-      }
+      const { removed } = await ensureNonVipRemovedFromVipChats(user.telegramId, {
+        telegram,
+        removeFromVip,
+        vipChatIds,
+      });
+      if (removed) removedUsers += 1;
     }
 
     if (removedUsers > 0) {

@@ -270,11 +270,11 @@ const launchBot = async () => {
     }, 5 * 60 * 1000);
     trialExpiryTimer.unref();
 
-    // 🧹 ស្កេន និងដក Free/Expired Users ចេញពី VIP Channel/Group រៀងរាល់ ៦ ម៉ោងម្ដង
+    // 🧹 ស្កេន និងដក Free/Expired Users ចេញពី VIP Channel/Group រៀងរាល់ ១០ នាទីម្ដង
     purgeNonVipMembersFromVipChats().catch(() => {});
     const vipPurgeTimer = setInterval(() => {
       purgeNonVipMembersFromVipChats().catch(() => {});
-    }, 6 * 60 * 60 * 1000);
+    }, 10 * 60 * 1000);
     vipPurgeTimer.unref();
 
     // 🔔 រំលឹក User ដែលកញ្ចប់ MONTHLY នឹងផុតកំណត់ (រៀងរាល់ថ្ងៃ ម៉ោង ៩:០០)

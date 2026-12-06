@@ -3,6 +3,7 @@ import { prisma } from '../../database/prisma.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
 import { clearBannedUserCache } from '../../middlewares/bannedUser.js';
+import { ensureNonVipRemovedFromVipChats } from '../../services/paymentService.js';
 
 const router = Router();
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -202,9 +203,11 @@ router.put('/:id', async (req, res) => {
       clearBannedUserCache(existing.telegramId);
     }
 
+    let shouldRemoveFromVip = Boolean(isBanned);
     if (planType !== undefined) {
       const normalizedPlan = String(planType).trim().toUpperCase();
       if (normalizedPlan === 'NONE') {
+        shouldRemoveFromVip = true;
         await prisma.subscription.updateMany({
           where: { userId, status: 'ACTIVE' },
           data: { status: 'CANCELLED' },
@@ -225,6 +228,10 @@ router.put('/:id', async (req, res) => {
       }
     }
 
+    if (shouldRemoveFromVip) {
+      ensureNonVipRemovedFromVipChats(existing.telegramId).catch(() => {});
+    }
+
     return res.json({ success: true, data: updated });
   } catch (error) {
     return sendServerError(req, res, error);
@@ -243,6 +250,7 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ User នេះទេ' });
     }
     await prisma.user.delete({ where: { id: userId } });
+    ensureNonVipRemovedFromVipChats(existing.telegramId).catch(() => {});
     return res.json({ success: true, message: 'បានលុប User ជោគជ័យ' });
   } catch (error) {
     return sendServerError(req, res, error);

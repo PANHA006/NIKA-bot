@@ -1,6 +1,9 @@
 import { Markup } from 'telegraf';
 import { findOrCreateUser } from '../../services/userService.js';
-import { checkUserActiveSubscription } from '../../services/paymentService.js';
+import {
+  checkUserActiveSubscription,
+  ensureNonVipRemovedFromVipChats,
+} from '../../services/paymentService.js';
 import { getEffectivePricingForUser } from '../../services/promotionService.js';
 import { formatUsdShort } from '../../config/pricing.js';
 
@@ -16,6 +19,7 @@ export const createProfileHandler = ({
   getOrCreateUser = findOrCreateUser,
   checkSubscription = checkUserActiveSubscription,
   getPricing = getEffectivePricingForUser,
+  ensureNonVipRemoved = ensureNonVipRemovedFromVipChats,
 } = {}) => {
   return async (ctx) => {
     const { user } = await getOrCreateUser(ctx.from);
@@ -48,6 +52,10 @@ export const createProfileHandler = ({
     let keyboard = Markup.inlineKeyboard([
       [Markup.button.callback(buyVipLabel, 'btn_view_plans')],
     ]);
+
+    if (!subStatus.hasAccess && ctx.from?.id) {
+      ensureNonVipRemoved(ctx.from.id).catch(() => {});
+    }
 
     if (subStatus.hasAccess) {
       if (subStatus.planType === 'LIFETIME') {

@@ -1,5 +1,8 @@
 import { Markup } from 'telegraf';
-import { checkUserActiveSubscription } from '../../services/paymentService.js';
+import {
+  checkUserActiveSubscription,
+  ensureNonVipRemovedFromVipChats,
+} from '../../services/paymentService.js';
 import {
   createOneTimeInviteLink,
   getFreeChannelLinks,
@@ -123,6 +126,7 @@ export const createMyChannelHandler = ({
   checkSubscription = checkUserActiveSubscription,
   createInviteLink = createOneTimeInviteLink,
   fetchFreeChannelLinks = getFreeChannelLinks,
+  ensureNonVipRemoved = ensureNonVipRemovedFromVipChats,
 } = {}) => {
   return async (ctx) => {
     if (ctx.callbackQuery) {
@@ -135,6 +139,9 @@ export const createMyChannelHandler = ({
     const subStatus = await checkSubscription(telegramId);
 
     if (!subStatus.hasAccess) {
+      if (telegramId) {
+        ensureNonVipRemoved(telegramId).catch(() => {});
+      }
       const freeLinks = await fetchFreeChannelLinks().catch(() => ({}));
       return ctx.reply(buildNotSubscribedMessage(firstName), {
         parse_mode: 'HTML',
