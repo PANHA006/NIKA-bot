@@ -209,6 +209,11 @@ export const createFreeTrialButtonHandler = ({
       return;
     }
 
+    if (result.reason === 'IN_PROGRESS') {
+      await ctx.answerCbQuery('⏳ កំពុងដំណើរការ សូមរង់ចាំបន្តិច...');
+      return;
+    }
+
     if (result.reason === 'ALREADY_USED') {
       await ctx.answerCbQuery('⌛ Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ (ប្រើបានតែ ១ ដង)!', {
         show_alert: true,

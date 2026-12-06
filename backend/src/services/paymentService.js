@@ -560,6 +560,8 @@ export const hasUsedFreeTrial = async (telegramId) => {
   }
 };
 
+const inFlightTrialUsers = new Set();
+
 /**
  * បើកដំណើរការ Free Trial ១ ថ្ងៃ (24 ម៉ោង) សម្រាប់ User ម្នាក់ ១ ដង
  */
@@ -576,38 +578,48 @@ export const claimFreeTrial = async (
     return { ok: false, reason: 'INVALID_USER' };
   }
 
-  const subStatus = await checkSubscription(telegramUser.id);
-  if (subStatus?.hasAccess) {
-    return { ok: false, reason: 'ALREADY_VIP', subStatus };
+  const userKey = String(telegramUser.id);
+  if (inFlightTrialUsers.has(userKey)) {
+    return { ok: false, reason: 'IN_PROGRESS' };
   }
 
-  const { user } = await getOrCreateUser(telegramUser);
-  const existingTrial = await prisma.subscription.findFirst({
-    where: { userId: user.id, planType: 'TRIAL' },
-  });
-  if (existingTrial) {
-    return { ok: false, reason: 'ALREADY_USED', trial: existingTrial };
-  }
+  inFlightTrialUsers.add(userKey);
+  try {
+    const subStatus = await checkSubscription(telegramUser.id);
+    if (subStatus?.hasAccess) {
+      return { ok: false, reason: 'ALREADY_VIP', subStatus };
+    }
 
-  const expireDate = new Date(now.getTime() + FREE_TRIAL_DURATION_MS);
-  const subscription = await prisma.subscription.create({
-    data: {
+    const { user } = await getOrCreateUser(telegramUser);
+    const existingTrial = await prisma.subscription.findFirst({
+      where: { userId: user.id, planType: 'TRIAL' },
+    });
+    if (existingTrial) {
+      return { ok: false, reason: 'ALREADY_USED', trial: existingTrial };
+    }
+
+    const expireDate = new Date(now.getTime() + FREE_TRIAL_DURATION_MS);
+    const subscription = await prisma.subscription.create({
+      data: {
+        userId: user.id,
+        planType: 'TRIAL',
+        status: 'ACTIVE',
+        startDate: now,
+        expireDate,
+      },
+    });
+
+    await upsertUserState({
       userId: user.id,
-      planType: 'TRIAL',
-      status: 'ACTIVE',
-      startDate: now,
-      expireDate,
-    },
-  });
+      currentState: 'VIP_ACTIVE',
+      lastAction: 'CLAIM_FREE_TRIAL',
+    }).catch(() => {});
 
-  await upsertUserState({
-    userId: user.id,
-    currentState: 'VIP_ACTIVE',
-    lastAction: 'CLAIM_FREE_TRIAL',
-  }).catch(() => {});
-
-  const inviteResult = await sendInvite(telegramUser.id, 'TRIAL');
-  return { ok: true, subscription, expireDate, inviteResult };
+    const inviteResult = await sendInvite(telegramUser.id, 'TRIAL');
+    return { ok: true, subscription, expireDate, inviteResult };
+  } finally {
+    inFlightTrialUsers.delete(userKey);
+  }
 };
 
 /**

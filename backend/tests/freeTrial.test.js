@@ -87,6 +87,44 @@ describe('Free Trial (1-day / 1-time per user)', () => {
     assert.equal(second.reason, 'ALREADY_USED');
   });
 
+  it('claimFreeTrial blocks concurrent double-clicks for the same user with IN_PROGRESS', async () => {
+    let createCount = 0;
+    let releaseCheck;
+    const gate = new Promise((resolve) => {
+      releaseCheck = resolve;
+    });
+
+    prisma.subscription = {
+      findFirst: async () => null,
+      create: async ({ data }) => {
+        createCount += 1;
+        return { id: 100, ...data };
+      },
+    };
+
+    const opts = {
+      now: new Date('2026-12-03T10:00:00.000Z'),
+      getOrCreateUser: async () => ({ user: { id: 42 }, isNew: false }),
+      checkSubscription: async () => {
+        await gate;
+        return { hasAccess: false };
+      },
+      sendInvite: async () => ({ success: true, inviteLink: 'https://t.me/+trial' }),
+    };
+
+    const p1 = claimFreeTrial({ id: 888, first_name: 'FastClicker' }, opts);
+    await new Promise((r) => setTimeout(r, 10));
+    const p2 = claimFreeTrial({ id: 888, first_name: 'FastClicker' }, opts);
+
+    releaseCheck();
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    assert.equal(createCount, 1);
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, false);
+    assert.equal(r2.reason, 'IN_PROGRESS');
+  });
+
   it('expireFreeTrials marks expired trials EXPIRED, removes user from VIP chats, and notifies user', async () => {
     const banned = [];
     const unbanned = [];
