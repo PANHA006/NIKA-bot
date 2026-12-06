@@ -1,0 +1,73 @@
+import { Router } from 'express';
+import {
+  getGatewaySettingsSync,
+  getSupportSettingsSync,
+  loadSupportSettingsFromDb,
+  updateGatewaySettings,
+  updateSupportSettings,
+} from '../../services/supportSettingsService.js';
+import { sendServerError } from '../../utils/httpError.js';
+
+const router = Router();
+
+const buildAdminSettingsPayload = (req) => {
+  const support = getSupportSettingsSync();
+  const gateway = getGatewaySettingsSync();
+  return {
+    adminUsername: req.admin?.username || process.env.ADMIN_USERNAME || 'admin',
+    supportUsername: support.username,
+    supportUrl: support.url,
+    serviceHours: support.serviceHours,
+    gatewayAccountId: gateway.accountId,
+    gatewayMerchantName: gateway.merchantName,
+    gatewayStoreLabel: gateway.storeLabel,
+  };
+};
+
+// GET /api/settings/admin - Get Admin account info + Telegram support & Bakong gateway settings
+router.get('/admin', async (req, res) => {
+  try {
+    await loadSupportSettingsFromDb();
+    return res.json({
+      success: true,
+      data: buildAdminSettingsPayload(req),
+    });
+  } catch (error) {
+    return sendServerError(req, res, error);
+  }
+});
+
+// PUT /api/settings/admin - Update Telegram support & Bakong gateway settings
+router.put('/admin', async (req, res) => {
+  try {
+    const {
+      supportUsername,
+      serviceHours,
+      gatewayAccountId,
+      gatewayMerchantName,
+      gatewayStoreLabel,
+    } = req.body || {};
+
+    await updateSupportSettings({ supportUsername, serviceHours });
+    if (gatewayAccountId !== undefined || gatewayMerchantName !== undefined) {
+      await updateGatewaySettings({
+        gatewayAccountId,
+        gatewayMerchantName,
+        gatewayStoreLabel,
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: buildAdminSettingsPayload(req),
+      message: 'បានរក្សាទុកការកំណត់ Admin, Bot Support និងគណនី Bakong ជោគជ័យ!',
+    });
+  } catch (error) {
+    if (error?.status === 400) {
+      return res.status(400).json({ success: false, error: error.message });
+    }
+    return sendServerError(req, res, error);
+  }
+});
+
+export default router;

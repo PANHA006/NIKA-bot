@@ -80,7 +80,7 @@ export const postVideoToFreeChannel = async (
   channelId = getActiveFreeChannelId()
 ) => {
   if (!channelId) {
-    logger.warn('⚠️ មិនទាន់បានកំណត់ FREE_CHANNEL_ID — រំលងការបង្ហោះ Video');
+    logger.warn('FREE_CHANNEL_ID is not configured — skipping video post');
     return { success: false, error: 'Free Channel ID not configured' };
   }
 
@@ -109,7 +109,7 @@ export const postVideoToFreeChannel = async (
     });
     return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
   } catch (mediaError) {
-    logger.warn({ normalizedSendAs, channelId, mediaError_message: mediaError.message }, '⚠️ មិនអាចផ្ញើ {normalizedSendAs} ទៅ {channelId}, សាកល្បង text:');
+    logger.warn({ normalizedSendAs, channelId, mediaError_message: mediaError.message }, 'Failed to send {normalizedSendAs} to {channelId}, falling back to text:');
     try {
       const fallbackText = isDataUrl
         ? caption
@@ -121,7 +121,7 @@ export const postVideoToFreeChannel = async (
       });
       return { success: true, method: 'message', messageId: sent?.message_id ?? null };
     } catch (msgError) {
-      logger.warn({ channelId, msgError_message: msgError.message }, '⚠️ មិនអាចផ្ញើសារទៅ {channelId}:');
+      logger.warn({ channelId, msgError_message: msgError.message }, 'Failed to send fallback message to {channelId}:');
       return { success: false, error: msgError.message };
     }
   }
@@ -356,7 +356,7 @@ export const updateTelegramVideoPosts = async (
       });
       updatedCount += 1;
     } catch (err) {
-      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, '⚠️ មិនអាចកែ Post ({post_chatId}/{post_messageId}):');
+      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, 'Failed to edit post ({post_chatId}/{post_messageId}):');
       failedCount += 1;
     }
     if (paceMs > 0) {
@@ -389,7 +389,7 @@ export const deleteTelegramVideoPosts = async (
       await withTelegramRetry(() => telegram.deleteMessage(post.chatId, post.messageId));
       deletedCount += 1;
     } catch (err) {
-      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, '⚠️ មិនអាចលុប Post ({post_chatId}/{post_messageId}):');
+      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, 'Failed to delete post ({post_chatId}/{post_messageId}):');
       failedCount += 1;
     }
     if (paceMs > 0) {
@@ -558,7 +558,7 @@ export const repostMissingVideosToChannel = async (
         }
       } catch (err) {
         failedCount += 1;
-        logger.warn({ video_id: video.id, cleanChannelId, error: err.message }, '⚠️ Repost video #{video_id} to {cleanChannelId} failed:');
+        logger.warn({ video_id: video.id, cleanChannelId, error: err.message }, 'Repost video #{video_id} to {cleanChannelId} failed:');
       }
 
       processedVideos += 1;
@@ -587,7 +587,7 @@ export const repostMissingVideosToChannel = async (
       updatedAt: new Date().toISOString(),
     });
 
-    logger.info({ role: cleanRole, channelId: cleanChannelId, postedCount, missingCount: missingVideos.length, postedEpisodes, failedCount }, '📡 Sync Videos ទៅ Channel បានបញ្ចប់');
+    logger.info({ role: cleanRole, channelId: cleanChannelId, postedCount, missingCount: missingVideos.length, postedEpisodes, failedCount }, 'Channel video sync completed');
     return { totalMissing: missingVideos.length, postedCount, failedCount, postedEpisodes };
   });
 };

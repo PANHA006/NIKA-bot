@@ -155,7 +155,7 @@ describe('Free Trial (1-day / 1-time per user)', () => {
     });
     const first = makeCtx();
     await freshStart(first.ctx);
-    const firstRow = first.replies[0].extra.reply_markup.inline_keyboard[2];
+    const firstRow = first.replies[1].extra.reply_markup.inline_keyboard[2];
     assert.equal(firstRow.length, 1);
     assert.equal(firstRow[0].callback_data, 'btn_free_trial');
     assert.match(firstRow[0].text, /សាកល្បង VIP ឥតគិតថ្លៃ \(1 ថ្ងៃ\)/);
@@ -168,7 +168,7 @@ describe('Free Trial (1-day / 1-time per user)', () => {
     });
     const second = makeCtx();
     await usedStart(second.ctx);
-    const secondRow = second.replies[0].extra.reply_markup.inline_keyboard[2];
+    const secondRow = second.replies[1].extra.reply_markup.inline_keyboard[2];
     assert.equal(secondRow.length, 1);
     assert.equal(secondRow[0].callback_data, 'btn_free_trial_ended');
     assert.match(secondRow[0].text, /Free Trial បានបញ្ចប់ហើយ/);

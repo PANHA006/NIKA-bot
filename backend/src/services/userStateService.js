@@ -36,7 +36,7 @@ export const createUserStateService = (db = prisma) => {
         update: updateData,
       });
     } catch (error) {
-      logger.error({ error: error.message }, '❌ Error upserting user state:');
+      logger.error({ error: error.message }, 'Error upserting user state:');
       return null;
     }
   };
@@ -49,7 +49,7 @@ export const createUserStateService = (db = prisma) => {
         where: { userId },
       });
     } catch (error) {
-      logger.error({ error: error.message }, '❌ Error fetching user state:');
+      logger.error({ error: error.message }, 'Error fetching user state:');
       return null;
     }
   };

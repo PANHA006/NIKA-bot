@@ -8,6 +8,8 @@ import PaymentsTable from './components/PaymentsTable.jsx';
 import ChannelsPage from './components/ChannelsPage.jsx';
 import ChannelModal from './components/ChannelModal.jsx';
 import RecoveryTab from './components/RecoveryTab.jsx';
+import PromotionsPage from './components/PromotionsPage.jsx';
+import AdminSettingsModal from './components/AdminSettingsModal.jsx';
 import ThumbnailsTab from './features/videos/ThumbnailsTab.jsx';
 import { apiFetch, logoutAdmin } from './api.js';
 import { buildPaginationQuery, getEndpointsForTab } from './utils/dashboardHelpers.js';
@@ -16,6 +18,7 @@ export default function App() {
   const [adminUser, setAdminUser] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [stats, setStats] = useState({
     totalUsers: 0,
     totalThumbnails: 0,
@@ -350,7 +353,7 @@ export default function App() {
         <header className="header">
           <div>
             <h1>ផ្ទាំងគ្រប់គ្រង Telegram Bot & VIP System</h1>
-            <p>ប្រព័ន្ធគ្រប់គ្រងការទូទាត់ KHQR ($1/mo, $5/Lifetime), Ads Broadcast និង Channel Protection</p>
+            <p>ប្រព័ន្ធគ្រប់គ្រងការទូទាត់ KHQR ($4/mo, $15/Lifetime), Ads Broadcast និង Channel Protection</p>
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <button className="mat-btn mat-btn-primary" onClick={() => fetchData({ manual: true })} disabled={isRefreshing}>
@@ -359,16 +362,17 @@ export default function App() {
             </button>
             <button
               className="mat-btn"
-              onClick={handleLogout}
-              title={`ចាកចេញ (${adminUser.username})`}
+              onClick={() => setSettingsModalOpen(true)}
+              title={`ការកំណត់ Admin (${adminUser.username})`}
+              aria-label="Admin Settings"
               style={{
-                backgroundColor: '#fee2e2',
-                color: '#b91c1c',
-                border: '1px solid #fecaca',
+                backgroundColor: '#fff',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-divider)',
+                padding: '9px 12px',
               }}
             >
-              <span>🚪</span>
-              <span>ចាកចេញ</span>
+              <span>⚙️</span>
             </button>
           </div>
         </header>
@@ -521,6 +525,11 @@ export default function App() {
               onCreated={() => fetchData({ manual: true })}
             />
           )}
+
+          {/* 7. Promotion Management */}
+          {activeTab === 'promotions' && (
+            <PromotionsPage onUnauthorized={handleUnauthorized} />
+          )}
         </div>
       </main>
 
@@ -548,6 +557,17 @@ export default function App() {
         onClose={() => setRecoveryModalOpen(false)}
         onUnauthorized={handleUnauthorized}
         onRecovered={() => fetchData({ manual: true })}
+      />
+
+      <AdminSettingsModal
+        isOpen={settingsModalOpen}
+        adminUser={adminUser}
+        onClose={() => setSettingsModalOpen(false)}
+        onLogout={() => {
+          setSettingsModalOpen(false);
+          handleLogout();
+        }}
+        onUnauthorized={handleUnauthorized}
       />
     </div>
   );

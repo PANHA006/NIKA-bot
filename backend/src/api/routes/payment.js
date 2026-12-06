@@ -35,7 +35,7 @@ router.post('/webhook', async (req, res) => {
     // 🔒 Fail-closed: បើគ្មាន Secret កំណត់ទេ បដិសេធ Webhook ទាំងស្រុង
     const expectedSecret = process.env.PAYMENT_WEBHOOK_SECRET || '';
     if (!expectedSecret) {
-      logger.error('❌ PAYMENT_WEBHOOK_SECRET មិនបានកំណត់ — បដិសេធ Webhook ទាំងស្រុង');
+      logger.error('PAYMENT_WEBHOOK_SECRET is not configured — rejecting webhook');
       return res.status(503).json({
         success: false,
         error: 'Webhook disabled: PAYMENT_WEBHOOK_SECRET is not configured',
@@ -61,7 +61,7 @@ router.post('/webhook', async (req, res) => {
     }
 
     const payload = req.body || {};
-    logger.info({ payload }, '🔔 ទទួលបាន Webhook ពី Payment Gateway');
+    logger.info({ payload }, 'Received payment gateway webhook');
 
     const orderId = payload.order_id || payload.orderId || payload.bill_number;
     const status = payload.status || (payload.paid ? 'PAID' : 'PENDING');
@@ -82,7 +82,7 @@ router.post('/webhook', async (req, res) => {
       const expectedAmount = Number(payment.amount);
       const receivedAmount = Number(reportedAmount);
       if (!Number.isFinite(receivedAmount) || Math.abs(receivedAmount - expectedAmount) > 0.009) {
-        logger.warn({ orderId, reportedAmount, expectedAmount }, '⚠️ Amount mismatch សម្រាប់ {orderId}: gateway={reportedAmount} db={expectedAmount}');
+        logger.warn({ orderId, reportedAmount, expectedAmount }, 'Amount mismatch for {orderId}: gateway={reportedAmount} db={expectedAmount}');
         return res.status(400).json({ success: false, error: 'Amount mismatch' });
       }
     }
@@ -114,7 +114,7 @@ router.post('/webhook', async (req, res) => {
 
     return res.json({ success: true, message: `Webhook recorded with status: ${status}` });
   } catch (error) {
-    logger.error({ err: error }, '❌ Error handling payment webhook:');
+    logger.error({ err: error }, 'Error handling payment webhook:');
     return sendServerError(req, res, error);
   }
 });

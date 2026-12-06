@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   paymentCommandHandler,
+  buildPaymentPlansMessage,
   createSelectPlanHandler,
   createVerifyPaymentHandler,
   getInvoiceKeyboard,
@@ -173,8 +174,10 @@ describe('Payment / KHQR Invoice & Repeat Purchase feature', () => {
     assert.equal(invoiceCallCount, 2);
   });
 
-  it('shows new expiration date and sends receipt to NIKA sevice after verifying payment', async () => {
+  it('sends single unified user receipt with invite link and service receipt after verifying payment', async () => {
     let receiptArgs = null;
+    let userReceiptArgs = null;
+    let inviteArgs = null;
     const handler = createVerifyPaymentHandler({
       checkStatus: async () => ({ paid: true, transactionRef: 'TXN-1' }),
       activate: async () => ({
@@ -183,9 +186,15 @@ describe('Payment / KHQR Invoice & Repeat Purchase feature', () => {
         subscription: { planType: 'MONTHLY', expireDate: '2027-01-19T00:00:00.000Z' },
       }),
       findUserById: async () => ({ id: 'user-1', telegramId: '999111', name: 'Nika' }),
-      sendInvite: async () => {},
+      sendInvite: async (telegramId, planType, orderId, opts) => {
+        inviteArgs = { telegramId, planType, orderId, opts };
+        return { success: true, inviteLink: 'https://t.me/+unified-invite' };
+      },
       sendReceipt: async (args) => {
         receiptArgs = args;
+      },
+      sendUserReceipt: async (args) => {
+        userReceiptArgs = args;
       },
       clearUserState: async () => null,
     });
@@ -193,9 +202,97 @@ describe('Payment / KHQR Invoice & Repeat Purchase feature', () => {
     const { ctx, calls } = createMockContext('verify_pay:INV-EXTEND-1');
     await handler(ctx);
 
-    assert.equal(calls.reply.length, 1);
-    assert.match(calls.reply[0].text, /កាលបរិច្ឆេទផុតកំណត់ថ្មី/);
+    assert.equal(calls.reply.length, 0);
+    assert.deepEqual(inviteArgs, {
+      telegramId: '999111',
+      planType: 'MONTHLY',
+      orderId: 'INV-EXTEND-1',
+      opts: { sendDm: false },
+    });
+    assert.equal(userReceiptArgs.orderId, 'INV-EXTEND-1');
+    assert.equal(userReceiptArgs.inviteLink, 'https://t.me/+unified-invite');
+    assert.equal(userReceiptArgs.subscription.expireDate, '2027-01-19T00:00:00.000Z');
     assert.equal(receiptArgs.orderId, 'INV-EXTEND-1');
     assert.equal(receiptArgs.user.name, 'Nika');
+  });
+
+  it('alerts user and refreshes plans when shown promotion price changed before clicking buy', async () => {
+    let invoiceCalled = false;
+    let refreshedPlans = false;
+    const handler = createSelectPlanHandler({
+      getOrCreateUser: async () => ({ user: { id: 1, telegramId: '999111', name: 'Nika' } }),
+      checkSubscription: async () => ({ hasAccess: false }),
+      getPricing: async () => ({
+        isFirstTimeBuyer: true,
+        monthly: { basePrice: 4, effectivePrice: 4, hasDiscount: false, promotion: null },
+        lifetime: { basePrice: 15, effectivePrice: 15, hasDiscount: false, promotion: null },
+      }),
+      showPlans: async () => {
+        refreshedPlans = true;
+      },
+      createInvoice: async () => {
+        invoiceCalled = true;
+        return { success: true };
+      },
+    });
+
+    const { ctx, calls } = createMockContext('pay_plan:MONTHLY:1');
+    await handler(ctx);
+
+    assert.equal(invoiceCalled, false);
+    assert.equal(refreshedPlans, true);
+    assert.equal(calls.reply.length, 1);
+    assert.match(calls.reply[0].text, /តម្លៃកញ្ចប់ VIP ត្រូវបានផ្លាស់ប្តូរ/);
+    assert.match(calls.reply[0].text, /\$4\.00 USD/);
+  });
+
+  it('buildPaymentPlansMessage shows single shared promotion banner and discount percentages', () => {
+    const sharedPromo = {
+      id: 'promo-1',
+      name: 'Grand Opening Sale',
+      audience: 'FIRST_TIME_ONLY',
+      endAt: '2026-12-31T00:00:00.000Z',
+    };
+    const msg = buildPaymentPlansMessage({
+      monthly: { basePrice: 4, effectivePrice: 2, hasDiscount: true, promotion: sharedPromo },
+      lifetime: { basePrice: 15, effectivePrice: 7, hasDiscount: true, promotion: sharedPromo },
+    });
+
+    assert.match(msg, /🔥 <b>ប្រូម៉ូសិនកំពុងដំណើរការ:<\/b> Grand Opening Sale \(សម្រាប់ការទិញលើកដំបូង\)\n⏳ <b>ផុតកំណត់:<\/b>/);
+    assert.match(msg, /\(-50%\)/);
+    assert.match(msg, /\(-53%\)/);
+    assert.doesNotMatch(msg, /🏷️ <b>ប្រូម៉ូសិន:<\/b>/);
+  });
+
+  it('buildPaymentPlansMessage shows per-plan promotion lines when monthly and lifetime have different promotions', () => {
+    const msg = buildPaymentPlansMessage({
+      monthly: {
+        basePrice: 4,
+        effectivePrice: 2,
+        hasDiscount: true,
+        promotion: { id: 'p-m', name: '<New & Hot>', audience: 'FIRST_TIME_ONLY', endAt: null },
+      },
+      lifetime: {
+        basePrice: 15,
+        effectivePrice: 7,
+        hasDiscount: true,
+        promotion: { id: 'p-l', name: 'Weekend Flash', audience: 'ALL', endAt: '2026-12-20T00:00:00.000Z' },
+      },
+    });
+
+    assert.doesNotMatch(msg, /🔥 <b>ប្រូម៉ូសិនកំពុងដំណើរការ:<\/b>/);
+    assert.match(msg, /🏷️ <b>ប្រូម៉ូសិន:<\/b> &lt;New &amp; Hot&gt; \(សម្រាប់ការទិញលើកដំបូង\)/);
+    assert.match(msg, /🏷️ <b>ប្រូម៉ូសិន:<\/b> Weekend Flash\n⏳ <b>ផុតកំណត់:<\/b>/);
+  });
+
+  it('buildPaymentPlansMessage omits promotion labels when no promotion is active', () => {
+    const msg = buildPaymentPlansMessage({
+      monthly: { basePrice: 4, effectivePrice: 4, hasDiscount: false, promotion: null },
+      lifetime: { basePrice: 15, effectivePrice: 15, hasDiscount: false, promotion: null },
+    });
+
+    assert.doesNotMatch(msg, /ប្រូម៉ូសិន/);
+    assert.match(msg, /\$4\.00 USD/);
+    assert.match(msg, /\$15\.00 USD/);
   });
 });

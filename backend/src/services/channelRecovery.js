@@ -109,7 +109,7 @@ export const seedDefaultChannelsIfEmpty = async () => {
       });
     }
   } catch (err) {
-    logger.warn({ error: err.message }, '⚠️ Could not seed default channels:');
+    logger.warn({ error: err.message }, 'Could not seed default channels:');
   }
 };
 
@@ -129,7 +129,7 @@ export const loadActiveChannelsFromDb = async () => {
       }
     }
   } catch (err) {
-    logger.warn({ error: err.message }, '⚠️ Could not load active channels from DB:');
+    logger.warn({ error: err.message }, 'Could not load active channels from DB:');
   }
 };
 
@@ -145,7 +145,7 @@ export const createOneTimeInviteLink = async ({
   expireHours = 24,
 }) => {
   if (!channelId) {
-    logger.warn('⚠️ មិនទាន់បានកំណត់ VIP CHANNEL_ID — មិនអាចបង្កើត Invite Link បានទេ');
+    logger.warn('VIP CHANNEL_ID is not configured — cannot create invite link');
     return {
       success: false,
       inviteLink: null,
@@ -162,10 +162,10 @@ export const createOneTimeInviteLink = async ({
       expire_date: expireTimestamp, // ផុតកំណត់ក្នុង ២៤ ម៉ោង
     });
 
-    logger.info({ invite_invite_link: invite.invite_link, telegramId }, '🔗 បានបង្កើត One-Time Invite Link: {invite_invite_link} សម្រាប់ User {telegramId}');
+    logger.info({ invite_invite_link: invite.invite_link, telegramId }, 'Created one-time invite link {invite_invite_link} for user {telegramId}');
     return { success: true, inviteLink: invite.invite_link };
   } catch (error) {
-    logger.error({ channelId, error: error.message }, '❌ បរាជ័យក្នុងការបង្កើត Invite Link សម្រាប់ Channel {channelId}:');
+    logger.error({ channelId, error: error.message }, 'Failed to create invite link for channel {channelId}:');
     const fallbackLink = `https://t.me/c/${channelId.replace('-100', '')}/test-invite-${Date.now()}`;
     return {
       success: false,
@@ -181,7 +181,12 @@ export const createOneTimeInviteLink = async ({
  * @param {string} planType - "TRIAL", "MONTHLY" ឬ "LIFETIME"
  * @param {string} [orderId]
  */
-export const sendInviteLinkToUser = async (telegramId, planType, orderId = null) => {
+export const sendInviteLinkToUser = async (
+  telegramId,
+  planType,
+  orderId = null,
+  { sendDm = true } = {}
+) => {
   try {
     const planText =
       planType === 'LIFETIME'
@@ -204,6 +209,10 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
         where: { orderId },
         data: { inviteLink, channelId: getActiveChannelId() },
       }).catch((e) => logger.warn({ e_message: e.message }, 'Could not update payment invite link:'));
+    }
+
+    if (!sendDm) {
+      return { success: true, inviteLink };
     }
 
     const headerLine =
@@ -233,7 +242,7 @@ export const sendInviteLinkToUser = async (telegramId, planType, orderId = null)
 
     return { success: true, inviteLink };
   } catch (error) {
-    logger.error({ telegramId, error: error.message }, '❌ បរាជ័យក្នុងការផ្ញើសារ Invite ទៅ User {telegramId}:');
+    logger.error({ telegramId, error: error.message }, 'Failed to send invite message to user {telegramId}:');
     return { success: false, error: error.message };
   }
 };
@@ -257,14 +266,28 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
     include: { user: true },
   });
 
-  logger.info({ memberCount: activeSubscriptions.length }, '🔄 កំពុងដំណើរការ Migration សមាជិក VIP ទៅកាន់ Channel ថ្មី...');
+  const PLAN_PRIORITY = { LIFETIME: 3, MONTHLY: 2, TRIAL: 1 };
+  const uniqueSubsByUser = new Map();
+  for (const sub of activeSubscriptions) {
+    const tid = sub.user?.telegramId ? String(sub.user.telegramId) : '';
+    if (!tid) continue;
+    const existing = uniqueSubsByUser.get(tid);
+    if (
+      !existing ||
+      (PLAN_PRIORITY[sub.planType] || 0) > (PLAN_PRIORITY[existing.planType] || 0)
+    ) {
+      uniqueSubsByUser.set(tid, sub);
+    }
+  }
+  const deduplicatedSubs = Array.from(uniqueSubsByUser.values());
+
+  logger.info({ memberCount: deduplicatedSubs.length }, 'Migrating VIP members to new channel...');
 
   let sentCount = 0;
   let failedCount = 0;
 
-  for (const sub of activeSubscriptions) {
+  for (const sub of deduplicatedSubs) {
     const user = sub.user;
-    if (!user || !user.telegramId) continue;
 
     try {
       const linkResult = await withTelegramRetry(() =>
@@ -300,13 +323,13 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
       sentCount++;
       await new Promise((r) => setTimeout(r, 100));
     } catch (err) {
-      logger.warn({ user_telegramId: user.telegramId, error: err.message }, '⚠️ មិនអាចផ្ញើសារទៅកាន់ User {user_telegramId}:');
+      logger.warn({ user_telegramId: user.telegramId, error: err.message }, 'Could not send migration message to user {user_telegramId}:');
       failedCount++;
     }
   }
 
   return {
-    totalActive: activeSubscriptions.length,
+    totalActive: deduplicatedSubs.length,
     sentCount,
     failedCount,
   };
@@ -332,12 +355,28 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId, a
     data: { status: 'BANNED', isActive: false },
   });
 
+  let linkedDiscussionId = null;
+  try {
+    const chatInfo = await withTelegramRetry(() => bot.telegram.getChat(cleanId));
+    if (chatInfo?.linked_chat_id) {
+      linkedDiscussionId = String(chatInfo.linked_chat_id);
+      setChannelDiscussionId(cleanId, linkedDiscussionId);
+    }
+  } catch (err) {
+    logger.warn({ channelId: cleanId, error: err.message }, 'Could not auto-detect linked discussion chat on recovery:');
+  }
+
   // Activate or create the replacement channel
   const existing = await prisma.channel.findUnique({ where: { channelId: cleanId } });
   if (existing) {
     await prisma.channel.update({
       where: { channelId: cleanId },
-      data: { role, status: 'LIVE', isActive: true },
+      data: {
+        role,
+        status: 'LIVE',
+        isActive: true,
+        ...(linkedDiscussionId ? { discussionChatId: linkedDiscussionId } : {}),
+      },
     });
   } else {
     await prisma.channel.create({
@@ -347,6 +386,7 @@ export const recoverChannelByRole = async ({ targetRole = 'VIP', newChannelId, a
         role,
         status: 'LIVE',
         isActive: true,
+        ...(linkedDiscussionId ? { discussionChatId: linkedDiscussionId } : {}),
         description: `Recovered ${role} Channel`,
       },
     });
@@ -385,7 +425,7 @@ export const getPublicChannelLink = async (channelId, telegram = bot.telegram) =
       return inviteLink;
     }
   } catch (err) {
-    logger.warn({ channelId, error: err.message }, '⚠️ មិនអាចទាញ Invite Link សម្រាប់ Channel {channelId}:');
+    logger.warn({ channelId, error: err.message }, 'Could not export invite link for channel {channelId}:');
   }
 
   return `https://t.me/c/${String(channelId).replace('-100', '')}`;
@@ -450,7 +490,7 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
       }
     }
   } catch (err) {
-    logger.warn({ error: err.message }, '⚠️ Error checking channels health:');
+    logger.warn({ error: err.message }, 'Error checking channels health:');
   }
 
   return { checkedCount, liveCount, bannedCount };

@@ -67,6 +67,54 @@ export const buildNotSubscribedMessage = (firstName = 'សមាជិក') => {
 };
 
 /**
+ * បង្កើតសារ និង Inline Keyboard សម្រាប់សមាជិក VIP (ប្រើរួមគ្នារវាង /start និង /mychannel)
+ */
+export const buildVipChannelWelcomeCard = ({
+  firstName = 'សមាជិក',
+  subStatus = {},
+  inviteLink,
+  freeLinks = {},
+}) => {
+  const safeName = escapeHtml(firstName);
+  const expDate = subStatus.expireDate
+    ? new Date(subStatus.expireDate).toLocaleDateString('km-KH')
+    : 'N/A';
+  const expDateTime = subStatus.expireDate
+    ? new Date(subStatus.expireDate).toLocaleString('km-KH')
+    : 'N/A';
+
+  const membershipBlock =
+    subStatus.planType === 'LIFETIME'
+      ? `💎 <b>សមាជិកភាព:</b> 👑 VIP Lifetime (មួយជីវិត)\n`
+      : subStatus.planType === 'TRIAL'
+        ? `💎 <b>សមាជិកភាព:</b> 🎁 VIP Free Trial (១ ថ្ងៃ)\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDateTime}\n`
+        : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
+
+  const text =
+    `🎉 <b>សួស្ដី ${safeName}! សូមស្វាគមន៍មកកាន់ Channel VIP 🎁</b>\n\n` +
+    `<blockquote>` +
+    membershipBlock +
+    `🔒 <b>សុវត្ថិភាព:</b> ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
+    `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
+    `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិ` +
+    `</blockquote>\n\n` +
+    `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
+
+  const rows = [[Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteLink)]];
+  const freeRow = getFreeChannelButtonsRow(freeLinks);
+  if (freeRow.length > 0) rows.push(freeRow);
+  rows.push(ADMIN_BUTTON_ROW);
+
+  return {
+    text,
+    extra: {
+      parse_mode: 'HTML',
+      ...Markup.inlineKeyboard(rows),
+    },
+  };
+};
+
+/**
  * បង្កើត Handler សម្រាប់ /mychannel, [📢 ចូល VIP Channel] និង btn_my_channel
  * អនុញ្ញាតឱ្យ inject dependencies សម្រាប់ unit testing
  */
@@ -82,7 +130,6 @@ export const createMyChannelHandler = ({
 
     const telegramId = ctx.from?.id;
     const firstName = ctx.from?.first_name || 'សមាជិក';
-    const safeName = escapeHtml(firstName);
 
     const subStatus = await checkSubscription(telegramId);
 
@@ -104,31 +151,14 @@ export const createMyChannelHandler = ({
       fetchFreeChannelLinks().catch(() => ({})),
     ]);
 
-    const expDate = subStatus.expireDate ? new Date(subStatus.expireDate).toLocaleDateString('km-KH') : 'N/A';
-    const membershipBlock = subStatus.planType === 'LIFETIME'
-      ? `💎 <b>សមាជិកភាព:</b> 👑 VIP Lifetime (មួយជីវិត)\n`
-      : `💎 <b>សមាជិកភាព:</b> 🌟 VIP Monthly\n⏳ <b>ផុតកំណត់នៅ:</b> ${expDate}\n`;
-
-    const successMessage =
-      `🎉 <b>សួស្ដី ${safeName}! សូមស្វាគមន៍មកកាន់ Channel VIP 🎁</b>\n\n` +
-      `<blockquote>` +
-      membershipBlock +
-      `🔒 <b>សុវត្ថិភាព:</b> ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់\n` +
-      `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
-      `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិ` +
-      `</blockquote>\n\n` +
-      `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
-
-    const keyboard = Markup.inlineKeyboard([
-      [Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', linkResult.inviteLink)],
-      getFreeChannelButtonsRow(freeLinks),
-      ADMIN_BUTTON_ROW,
-    ]);
-
-    return ctx.reply(successMessage, {
-      parse_mode: 'HTML',
-      ...keyboard,
+    const card = buildVipChannelWelcomeCard({
+      firstName,
+      subStatus,
+      inviteLink: linkResult.inviteLink,
+      freeLinks,
     });
+
+    return ctx.reply(card.text, card.extra);
   };
 };
 

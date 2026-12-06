@@ -5,13 +5,12 @@ import { sendInviteLinkToUser } from './channelService.js';
 import { findOrCreateUser } from './userService.js';
 import { upsertUserState } from './userStateService.js';
 import { logger } from '../utils/logger.js';
+import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { calculateSubscriptionOutcome } from '../domain/payment/subscriptionPolicy.js';
-
+import { BASE_PRICES, formatUsdShort } from '../config/pricing.js';
+import { getGatewaySettingsSync } from './supportSettingsService.js';
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
-const GATEWAY_ACCOUNT_ID = process.env.GATEWAY_ACCOUNT_ID || 'lorn_davit@bkrt';
-const GATEWAY_MERCHANT_NAME = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
-const GATEWAY_STORE_LABEL = process.env.GATEWAY_STORE_LABEL || 'NIKA Telegram Bot';
 
 const qrCooldownByUser = new Map();
 const getQrCooldownMs = () => {
@@ -51,7 +50,7 @@ export const cancelPendingPaymentOrder = async ({ userId, orderId }) => {
  * @param {object} params - { userId, planType, amount }
  * @returns {Promise<{ success: boolean, payment?: object, qrImage?: string, qrString?: string, deeplink?: string, md5?: string, reused?: boolean, errorCode?: string, retryAfterSec?: number, error?: string }>}
  */
-export const createPaymentInvoice = async ({ userId, planType, amount }) => {
+export const createPaymentInvoice = async ({ userId, planType, amount, promotionId = null }) => {
   try {
     const cooldownMs = getQrCooldownMs();
     const userKey = userId ? String(userId) : null;
@@ -86,7 +85,10 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         .catch(() => null);
 
       if (existingPending) {
-        if (existingPending.planType === planType && (existingPending.qrString || existingPending.qrImage)) {
+        const samePlanAndAmount =
+          existingPending.planType === planType &&
+          Number(existingPending.amount) === Number(amount);
+        if (samePlanAndAmount && (existingPending.qrString || existingPending.qrImage)) {
           if (userKey) qrCooldownByUser.set(userKey, Date.now());
           return {
             success: true,
@@ -124,6 +126,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         currency: 'USD',
         planType,
         status: 'PENDING',
+        ...(promotionId ? { promotionId: Number(promotionId) } : {}),
       },
     });
 
@@ -133,8 +136,9 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
     let deeplink = null;
 
     // ២. ហៅ Payment Gateway API ផ្លូវការ (/api/v1/khqr/generate)
+    const gateway = getGatewaySettingsSync();
     try {
-      logger.info({ orderId, amount }, '🔄 កំពុងបង្កើត KHQR តាមរយៈ Gateway API ({orderId}, ${amount})...');
+      logger.info({ orderId, amount }, 'Creating KHQR via gateway API ({orderId}, ${amount})...');
       const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
         method: 'POST',
         headers: {
@@ -143,12 +147,12 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         },
         signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
-          accountId: GATEWAY_ACCOUNT_ID,
-          merchantName: GATEWAY_MERCHANT_NAME,
+          accountId: gateway.accountId,
+          merchantName: gateway.merchantName,
           amount: parseFloat(amount),
           currency: 'USD',
           billNumber: orderId,
-          storeLabel: GATEWAY_STORE_LABEL,
+          storeLabel: gateway.storeLabel,
         }),
       });
 
@@ -158,12 +162,12 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
         qrImage = data.qrImage || data.qrDataUrl;
         qrString = data.qrString || data.qr;
         deeplink = data.deeplink;
-        logger.info({ md5, hasDeeplink: Boolean(deeplink) }, '✅ Gateway KHQR បង្កើតជោគជ័យ');
+        logger.info({ md5, hasDeeplink: Boolean(deeplink) }, 'Gateway KHQR created');
       } else {
-        logger.warn({ response_status: response.status }, '⚠️ Gateway API returned HTTP {response_status}');
+        logger.warn({ response_status: response.status }, 'Gateway API returned HTTP {response_status}');
       }
     } catch (apiErr) {
-      logger.warn({ apiErr_message: apiErr.message }, '⚠️ មិនអាចតភ្ជាប់ Gateway API ដោយផ្ទាល់បានទេ:');
+      logger.warn({ apiErr_message: apiErr.message }, 'Could not reach gateway API directly:');
     }
 
     // ❌ បើ Gateway មិនផ្ដល់ QR ពិត ➜ បដិសេធ (ហាមបង្កើត QR ក្លែងក្លាយដែលស្កេនមិនបាន)
@@ -173,9 +177,9 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
           where: { id: payment.id },
           data: { status: 'FAILED' },
         })
-        .catch((err) => logger.warn({ error: err.message }, '⚠️ មិនអាចកត់ត្រា Payment ជា FAILED:'));
+        .catch((err) => logger.warn({ error: err.message }, 'Could not mark payment as FAILED:'));
 
-      logger.error({ orderId }, '❌ Gateway មិនផ្ដល់ KHQR សម្រាប់ {orderId} — បដិសេធវិក្កយបត្រ');
+      logger.error({ orderId }, 'Gateway did not return KHQR for {orderId} — rejecting invoice');
       return {
         success: false,
         errorCode: 'PAYMENT_GATEWAY_UNAVAILABLE',
@@ -209,7 +213,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount }) => {
       deeplink,
     };
   } catch (error) {
-    logger.error({ err: error }, '❌ Error creating payment invoice:');
+    logger.error({ err: error }, 'Error creating payment invoice:');
     return { success: false, error: error.message };
   }
 };
@@ -241,7 +245,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
     if (md5 && !md5.startsWith('TXN-')) {
       try {
-        logger.info({ md5 }, '🔍 កំពុងផ្ទៀងផ្ទាត់លើ NBC Ledger តាមរយៈ Gateway (/api/v1/check/{md5})...');
+        logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
         const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`);
         
         if (response.ok) {
@@ -249,13 +253,13 @@ export const checkGatewayPaymentStatus = async (orderId) => {
           // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
           if (status.responseCode === 0) {
             isPaid = true;
-            logger.info({ md5 }, '🎉 ការទូទាត់ត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យលើ NBC Ledger! MD5: {md5}');
+            logger.info({ md5 }, 'Payment verified on NBC ledger (MD5: {md5})');
           } else {
-            logger.info({ statusMessage: status.responseMessage || 'រង់ចាំផ្ទេរប្រាក់' }, '⏳ ស្ថានភាពបង់ប្រាក់');
+            logger.info({ statusMessage: status.responseMessage || 'Pending transfer' }, 'Payment status');
           }
         }
       } catch (err) {
-        logger.warn({ error: err.message }, '⚠️ មិនអាច Check Gateway API បានទេ:');
+        logger.warn({ error: err.message }, 'Could not check gateway API:');
       }
     }
 
@@ -267,7 +271,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       transactionRef: md5,
     };
   } catch (error) {
-    logger.error({ err: error }, '❌ Error checking payment status:');
+    logger.error({ err: error }, 'Error checking payment status:');
     return { success: false, paid: false, status: 'ERROR', error: error.message };
   }
 };
@@ -310,7 +314,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
           orderBy: { createdAt: 'desc' },
         });
 
-        logger.info({ orderId }, 'ℹ️ Payment {orderId} ត្រូវបាន Activate រួចហើយ — រំលងការបន្ថែមសុពលភាព (idempotent)');
+        logger.info({ orderId }, 'Payment {orderId} already activated — skipping (idempotent)');
 
         return {
           success: true,
@@ -348,7 +352,9 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
       subscription = await prisma.subscription.update({
         where: { id: existingSubscription.id },
         data: {
-          ...(outcome.planType === 'LIFETIME' ? { planType: 'LIFETIME' } : {}),
+          ...(outcome.planType && outcome.planType !== existingSubscription.planType
+            ? { planType: outcome.planType }
+            : {}),
           expireDate: outcome.expireDate,
           updatedAt: now,
         },
@@ -365,10 +371,10 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
       });
     }
 
-    logger.info({ payment_userId: payment.userId, payment_planType: payment.planType }, '✅ សមាជិកភាពត្រូវបាន Activate ដោយជោគជ័យសម្រាប់ User ID: {payment_userId} ({payment_planType})');
+    logger.info({ payment_userId: payment.userId, payment_planType: payment.planType }, 'Subscription activated for user {payment_userId} ({payment_planType})');
     return { success: true, alreadyProcessed: false, payment: updatedPayment, subscription };
   } catch (error) {
-    logger.error({ err: error }, '❌ Error activating subscription:');
+    logger.error({ err: error }, 'Error activating subscription:');
     return { success: false, error: error.message };
   }
 };
@@ -413,7 +419,7 @@ export const checkUserActiveSubscription = async (telegramId) => {
 
     return { hasAccess: false, planType: sub.planType, isExpired: true };
   } catch (error) {
-    logger.error({ err: error }, '❌ Error checking user subscription:');
+    logger.error({ err: error }, 'Error checking user subscription:');
     return { hasAccess: false };
   }
 };
@@ -502,7 +508,7 @@ export const expireSubscriptions = async ({
 
     const expiredCount = result.count ?? 0;
     if (expiredCount > 0) {
-      logger.info({ expiredCount }, '⏰ បានកត់ត្រា Subscription ផុតកំណត់ចំនួន {expiredCount} ជា EXPIRED');
+      logger.info({ expiredCount }, 'Marked {expiredCount} expired subscriptions as EXPIRED');
     }
 
     if (Array.isArray(expiredSubs) && expiredSubs.length > 0) {
@@ -514,14 +520,14 @@ export const expireSubscriptions = async ({
         dmText:
           `⏰ <b>កញ្ចប់ VIP Monthly របស់អ្នកបានផុតកំណត់ហើយ!</b>\n\n` +
           `ប្រព័ន្ធបានដកសិទ្ធិចូល VIP Channel/Group ដោយស្វ័យប្រវត្តិ។\n` +
-          `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីបន្តសុពលភាព VIP ($1/ខែ ឬ $5/មួយជីវិត)!`,
+          `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីបន្តសុពលភាព VIP ($4/ខែ ឬ $15/មួយជីវិត)!`,
       });
       return { expiredCount, removedCount };
     }
 
     return { expiredCount };
   } catch (error) {
-    logger.error({ error: error.message }, '❌ Error expiring subscriptions:');
+    logger.error({ error: error.message }, 'Error expiring subscriptions:');
     return { expiredCount: 0 };
   }
 };
@@ -549,7 +555,7 @@ export const hasUsedFreeTrial = async (telegramId) => {
     const trial = user?.subscriptions?.[0] || null;
     return { used: Boolean(trial), trial };
   } catch (error) {
-    logger.warn({ error: error.message }, '⚠️ មិនអាចពិនិត្យប្រវត្តិ Free Trial បានទេ:');
+    logger.warn({ error: error.message }, 'Could not check free trial history:');
     return { used: false, trial: null };
   }
 };
@@ -605,11 +611,9 @@ export const claimFreeTrial = async (
 };
 
 /**
- * ដក User ចេញពី VIP Channel និង VIP Discussion Group (ban រួច unban វិញភ្លាម ដើម្បីកុំឱ្យជាប់ blacklist)
+ * ទាញយកបញ្ជី Chat ID នៃ VIP Channel និង VIP Discussion Group ដែលកំពុង LIVE
  */
-export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegram } = {}) => {
-  if (!telegramId) return { removedChats: 0 };
-
+export const getActiveVipChatIds = async () => {
   const chatIds = new Set();
   try {
     const vipChannels = await prisma.channel.findMany({
@@ -621,26 +625,102 @@ export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegr
       if (ch.discussionChatId) chatIds.add(String(ch.discussionChatId));
     }
   } catch (err) {
-    logger.warn({ error: err.message }, '⚠️ មិនអាចទាញបញ្ជី VIP Channels សម្រាប់ដក User:');
+    logger.warn({ error: err.message }, 'Could not fetch VIP channels:');
   }
 
   if (chatIds.size === 0 && process.env.CHANNEL_ID) {
     chatIds.add(String(process.env.CHANNEL_ID));
   }
 
+  return Array.from(chatIds);
+};
+
+/**
+ * ដក User ចេញពី VIP Channel និង VIP Discussion Group (ban រួច unban វិញភ្លាម ដើម្បីកុំឱ្យជាប់ blacklist)
+ */
+export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegram } = {}) => {
+  if (!telegramId) return { removedChats: 0 };
+
+  const chatIds = await getActiveVipChatIds();
   let removedChats = 0;
   const numericUserId = Number(telegramId);
   for (const chatId of chatIds) {
     try {
-      await telegram.banChatMember(chatId, numericUserId);
-      await telegram.unbanChatMember(chatId, numericUserId, { only_if_banned: true });
+      await withTelegramRetry(() => telegram.banChatMember(chatId, numericUserId));
+      await withTelegramRetry(() =>
+        telegram.unbanChatMember(chatId, numericUserId, { only_if_banned: true })
+      );
       removedChats += 1;
     } catch (err) {
-      logger.warn({ telegramId, chatId, error: err.message }, '⚠️ មិនអាចដក User {telegramId} ចេញពី {chatId}:');
+      logger.warn({ telegramId, chatId, error: err.message }, 'Could not remove user {telegramId} from {chatId}:');
     }
   }
 
   return { removedChats };
+};
+
+/**
+ * ស្កេន User ដែលគ្មានសិទ្ធិ VIP (Free ឬ Expired) ក្នុង DB ហើយដកចេញពី VIP Channel/Group បើពួកគេនៅជាសមាជិក
+ */
+export const purgeNonVipMembersFromVipChats = async ({
+  now = new Date(),
+  telegram = bot.telegram,
+  getVipChats = getActiveVipChatIds,
+  removeFromVip = removeUserFromVipChats,
+} = {}) => {
+  try {
+    const vipChatIds = await getVipChats();
+    if (!vipChatIds || vipChatIds.length === 0) {
+      return { checkedUsers: 0, removedUsers: 0 };
+    }
+
+    const nonVipUsers = await prisma.user.findMany({
+      where: {
+        NOT: {
+          subscriptions: {
+            some: {
+              status: 'ACTIVE',
+              OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+            },
+          },
+        },
+      },
+      select: { id: true, telegramId: true },
+    });
+
+    let removedUsers = 0;
+    for (const user of nonVipUsers || []) {
+      const numericUserId = Number(user.telegramId);
+      if (!Number.isFinite(numericUserId)) continue;
+
+      for (const chatId of vipChatIds) {
+        try {
+          const member = await withTelegramRetry(() =>
+            telegram.getChatMember(chatId, numericUserId)
+          );
+          if (member?.status === 'member' || member?.status === 'restricted') {
+            const { removedChats } = await removeFromVip(user.telegramId, { telegram });
+            if (removedChats > 0) removedUsers += 1;
+            break;
+          }
+        } catch {
+          // User not in chat or chat inaccessible — continue checking remaining chats/users
+        }
+      }
+    }
+
+    if (removedUsers > 0) {
+      logger.info(
+        { checkedUsers: nonVipUsers.length, removedUsers },
+        'Purged non-VIP users from VIP chats'
+      );
+    }
+
+    return { checkedUsers: nonVipUsers.length, removedUsers };
+  } catch (error) {
+    logger.error({ error: error.message }, 'Error purging non-VIP members from VIP chats:');
+    return { checkedUsers: 0, removedUsers: 0 };
+  }
 };
 
 /**
@@ -681,13 +761,13 @@ export const expireFreeTrials = async ({
       dmText:
         `⌛ <b>VIP Free Trial ១ ថ្ងៃរបស់អ្នកបានបញ្ចប់ហើយ!</b>\n\n` +
         `ប្រព័ន្ធបានដកសិទ្ធិចូល VIP Channel/Group ដោយស្វ័យប្រវត្តិ។\n` +
-        `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីទិញកញ្ចប់ VIP ($1/ខែ ឬ $5/មួយជីវិត) និងចូលទស្សនាបន្ត!`,
+        `👉 ចុចប៊ូតុងខាងក្រោមដើម្បីទិញកញ្ចប់ VIP ($4/ខែ ឬ $15/មួយជីវិត) និងចូលទស្សនាបន្ត!`,
     });
 
-    logger.info({ expiredCount: expiredTrials.length, removedCount }, '⏰ បានបិទ Free Trial ផុតកំណត់ និងដកចេញពី VIP');
+    logger.info({ expiredCount: expiredTrials.length, removedCount }, 'Expired free trials and removed users from VIP');
     return { expiredCount: expiredTrials.length, removedCount };
   } catch (error) {
-    logger.error({ error: error.message }, '❌ Error expiring free trials:');
+    logger.error({ error: error.message }, 'Error expiring free trials:');
     return { expiredCount: 0, removedCount: 0 };
   }
 };
@@ -697,7 +777,14 @@ export const expireFreeTrials = async ({
  */
 export const sendPaymentFailedNotification = async (telegramId, payment) => {
   if (!telegramId) return;
-  const planLabel = payment.planType === 'LIFETIME' ? 'VIP Lifetime ($5)' : 'VIP Monthly ($1)';
+  const displayAmount =
+    payment.amount !== null && payment.amount !== undefined
+      ? formatUsdShort(payment.amount)
+      : formatUsdShort(payment.planType === 'LIFETIME' ? BASE_PRICES.LIFETIME : BASE_PRICES.MONTHLY);
+  const planLabel =
+    payment.planType === 'LIFETIME'
+      ? `VIP Lifetime (${displayAmount})`
+      : `VIP Monthly (${displayAmount})`;
   const text =
     `⏰ <b>ការបង់ប្រាក់ត្រូវបានបោះបង់ (Expired / Failed)</b>\n\n` +
     `• 🔖 <b>Order ID:</b> <code>${payment.orderId}</code>\n` +
@@ -714,7 +801,7 @@ export const sendPaymentFailedNotification = async (telegramId, payment) => {
       ]),
     });
   } catch (err) {
-    logger.warn({ telegramId, error: err.message }, '⚠️ មិនអាចផ្ញើដំណឹង Payment Failed ទៅ {telegramId}:');
+    logger.warn({ telegramId, error: err.message }, 'Could not send payment failed notice to {telegramId}:');
   }
 };
 
@@ -798,7 +885,7 @@ export const cleanupExpiredPayments = async ({
     });
     deletedCount = deleteResult?.count ?? 0;
   } catch (error) {
-    logger.error({ error: error.message }, '❌ Error cleaning up expired payments:');
+    logger.error({ error: error.message }, 'Error cleaning up expired payments:');
   }
 
   return { expiredCount, deletedCount };

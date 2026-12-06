@@ -44,10 +44,10 @@ export const findOrCreateUser = async (from) => {
       },
     });
 
-    logger.info({ name, username: username || null, telegramId }, '🎉 បានរក្សាទុក User ថ្មីក្នុង Database');
+    logger.info({ name, username: username || null, telegramId }, 'Saved new user to database');
     return { user: newUser, isNew: true };
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការរក្សាទុកទិន្នន័យ User ទៅកាន់ Database:');
+    logger.error({ error: error.message }, 'Error saving user to database:');
     return { user: null, isNew: false };
   }
 };

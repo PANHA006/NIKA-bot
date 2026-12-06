@@ -118,7 +118,7 @@ export const generateKhqrCardBuffer = ({
     const pngData = resvg.render();
     return pngData.asPng();
   } catch (err) {
-    logger.error({ err }, '❌ Error generating KHQR Card with resvg:');
+    logger.error({ err }, 'Error generating KHQR card with resvg:');
     const base64Clean = qrBase64.replace(/^data:image\/\w+;base64,/, '');
     return Buffer.from(base64Clean, 'base64');
   }

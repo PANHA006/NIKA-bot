@@ -107,8 +107,8 @@ export function validateThumbnailInput({ videoTitle, videoThumbnail } = {}) {
     return { valid: false, error: 'សូមបញ្ចូល URL ឬ Upload រូបភាព Thumbnail' };
   }
   if (/^data:image\/[a-zA-Z0-9+.-]+;base64,/.test(url)) {
-    if (url.length > 3 * 1024 * 1024) {
-      return { valid: false, error: 'រូបភាពមានទំហំធំពេក (សូមជ្រើសរើសរូបក្រោម 2MB)' };
+    if (url.length > 14 * 1024 * 1024) {
+      return { valid: false, error: 'រូបភាពមានទំហំធំពេក (សូមជ្រើសរើសរូបក្រោម 10MB)' };
     }
     return { valid: true, error: null };
   }

@@ -21,6 +21,10 @@ export default function Sidebar({
       items: [{ id: 'payments', icon: '💳', label: 'Payments' }],
     },
     {
+      title: 'Promotion Management',
+      items: [{ id: 'promotions', icon: '🏷️', label: 'Promotions' }],
+    },
+    {
       title: 'Channel Management',
       items: [{ id: 'channels', icon: '📡', label: 'Channels' }],
     },

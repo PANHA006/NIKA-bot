@@ -40,7 +40,7 @@ export const getActiveChannelId = () => state.vip;
 
 export const setActiveChannelId = (newChannelId) => {
   state.vip = newChannelId ?? null;
-  logger.info({ channelId: newChannelId }, '📢 Channel ID ត្រូវបានផ្លាស់ប្ដូរ');
+  logger.info({ channelId: newChannelId }, 'Active VIP channel ID updated');
 };
 
 /* ---------------------------- Other roles --------------------------- */

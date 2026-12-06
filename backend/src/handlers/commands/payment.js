@@ -17,53 +17,125 @@ import {
 } from '../../services/channelService.js';
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
 import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
+import { getEffectivePricingForUser } from '../../services/promotionService.js';
+import { getGatewaySettingsSync } from '../../services/supportSettingsService.js';
+import { formatUsdFull, formatUsdShort } from '../../config/pricing.js';
 import { logger } from '../../utils/logger.js';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+const formatExpireDate = (dateValue) => {
+  if (!dateValue) return 'N/A';
+  return new Date(dateValue).toLocaleDateString('km-KH');
+};
+
+const formatDiscountPercent = (offer) => {
+  if (!offer?.hasDiscount || !offer?.basePrice) return '';
+  const pct = Math.round(((offer.basePrice - offer.effectivePrice) / offer.basePrice) * 100);
+  return pct > 0 ? ` (-${pct}%)` : '';
+};
+
+const formatPlanPriceHtml = (offer) => {
+  if (!offer?.hasDiscount) return `${formatUsdFull(offer?.effectivePrice ?? 0)} USD`;
+  const pct = formatDiscountPercent(offer);
+  return `<s>${formatUsdFull(offer.basePrice)}</s> ➜ <b>${formatUsdFull(offer.effectivePrice)} USD${pct}</b> 🔥`;
+};
+
+const formatPromotionLabel = (promo) => {
+  if (!promo?.name) return '';
+  const safeName = escapeHtml(promo.name);
+  const audienceTag = promo.audience === 'FIRST_TIME_ONLY' ? ' (សម្រាប់ការទិញលើកដំបូង)' : '';
+  const endTag = promo.endAt ? `\n⏳ <b>ផុតកំណត់:</b> ${formatExpireDate(promo.endAt)}` : '';
+  return `${safeName}${audienceTag}${endTag}`;
+};
+
+export const buildPaymentPlansMessage = (pricing) => {
+  const monthlyPromo = pricing?.monthly?.hasDiscount ? pricing.monthly.promotion : null;
+  const lifetimePromo = pricing?.lifetime?.hasDiscount ? pricing.lifetime.promotion : null;
+  const hasSameSharedPromo =
+    Boolean(monthlyPromo && lifetimePromo) &&
+    ((monthlyPromo.id && monthlyPromo.id === lifetimePromo.id) ||
+      monthlyPromo.name === lifetimePromo.name);
+
+  const bannerBlock = hasSameSharedPromo
+    ? `\n🔥 <b>ប្រូម៉ូសិនកំពុងដំណើរការ:</b> ${formatPromotionLabel(monthlyPromo)}\n`
+    : '';
+
+  const monthlyPromoLine =
+    !hasSameSharedPromo && monthlyPromo
+      ? `🏷️ <b>ប្រូម៉ូសិន:</b> ${formatPromotionLabel(monthlyPromo)}\n`
+      : '';
+
+  const lifetimePromoLine =
+    !hasSameSharedPromo && lifetimePromo
+      ? `🏷️ <b>ប្រូម៉ូសិន:</b> ${formatPromotionLabel(lifetimePromo)}\n`
+      : '';
+
+  return (
+    `🎉 <b>កញ្ចប់សេវាកម្ម VIP ពិសេសមកដល់ហើយ! 🎁</b>\n` +
+    `💎 <b>NIKA VIP Private Channel</b>\n` +
+    `${bannerBlock}\n` +
+    `<blockquote>` +
+    `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly (${formatUsdShort(pricing.monthly.effectivePrice)} / ខែ)\n` +
+    `${monthlyPromoLine}` +
+    `🎁 <b>សុពលភាព:</b> ៣០ ថ្ងៃ • ស្វ័យប្រវត្តិ\n` +
+    `💲 <b>តម្លៃ:</b> ${formatPlanPriceHtml(pricing.monthly)}\n` +
+    `⚡ <b>ការផ្ញើ:</b> ទទួល Invite Link ភ្លាម មិនត្រូវរង់ចាំ\n\n` +
+    `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime (មួយជីវិត)\n` +
+    `${lifetimePromoLine}` +
+    `🎁 <b>សុពលភាព:</b> គ្មានថ្ងៃផុតកំណត់ • ចំណេញបំផុត\n` +
+    `💲 <b>តម្លៃ:</b> ${formatPlanPriceHtml(pricing.lifetime)}\n` +
+    `⚡ <b>សុវត្ថិភាព:</b> ចូល Channel ថ្មីបានរហូតទោះ Channel ចាស់ខូច` +
+    `</blockquote>\n\n` +
+    `✅ <b>ចុចប៊ូតុងខាងក្រោមដើម្បីទិញ៖</b>`
+  );
+};
 
 
 /**
  * Handle /payment command & view plans
  * បង្ហាញព័ត៌មានកញ្ចប់សេវាកម្មទាំង ២ ជាមួយរចនាបថ Blockquote និង Emojis
  */
-export const paymentCommandHandler = async (ctx) => {
-  if (ctx.callbackQuery) {
-    await ctx.answerCbQuery();
+export const paymentCommandHandler = async (ctx, { skipAnswerCb = false } = {}) => {
+  if (ctx.callbackQuery && !skipAnswerCb) {
+    await ctx.answerCbQuery().catch(() => {});
   }
-
-  const paymentMessage =
-    `🎉 <b>កញ្ចប់សេវាកម្ម VIP ពិសេសមកដល់ហើយ! 🎁</b>\n` +
-    `💎 <b>NIKA VIP Private Channel</b>\n\n` +
-    `<blockquote>` +
-    `🛒 <b>កញ្ចប់ទី ១:</b> 🌟 VIP Monthly ($1 / ខែ)\n` +
-    `🎁 <b>សុពលភាព:</b> ៣០ ថ្ងៃ • ស្វ័យប្រវត្តិ\n` +
-    `💲 <b>តម្លៃ:</b> $1.00 USD\n` +
-    `⚡ <b>ការផ្ញើ:</b> ទទួល Invite Link ភ្លាម មិនត្រូវរង់ចាំ\n\n` +
-    `🛒 <b>កញ្ចប់ទី ២:</b> 👑 VIP Lifetime (មួយជីវិត)\n` +
-    `🎁 <b>សុពលភាព:</b> គ្មានថ្ងៃផុតកំណត់ • ចំណេញបំផុត\n` +
-    `💲 <b>តម្លៃ:</b> $5.00 USD\n` +
-    `⚡ <b>សុវត្ថិភាព:</b> ចូល Channel ថ្មីបានរហូតទោះ Channel ចាស់ខូច` +
-    `</blockquote>\n\n` +
-    `✅ <b>ចុចប៊ូតុងខាងក្រោមដើម្បីទិញ៖</b>`;
 
   let showFreeTrial = true;
   let trialUsed = false;
+  let pricing = await getEffectivePricingForUser(null);
   if (ctx.from?.id) {
     try {
-      const [subStatus, trialStatus] = await Promise.all([
+      const [subStatus, trialStatus, resolvedPricing] = await Promise.all([
         checkUserActiveSubscription(ctx.from.id),
         hasUsedFreeTrial(ctx.from.id),
+        getEffectivePricingForUser(ctx.from.id),
       ]);
       showFreeTrial = !subStatus?.hasAccess;
       trialUsed = Boolean(trialStatus?.used);
+      pricing = resolvedPricing;
     } catch {
       showFreeTrial = true;
       trialUsed = false;
     }
   }
 
+  const paymentMessage = buildPaymentPlansMessage(pricing);
+
   const rows = [
     [
-      Markup.button.callback('🌟 VIP 1 ខែ • $1', 'pay_plan:MONTHLY'),
-      Markup.button.callback('👑 មួយជីវិត • $5', 'pay_plan:LIFETIME'),
+      Markup.button.callback(
+        `🌟 VIP 1 ខែ • ${formatUsdShort(pricing.monthly.effectivePrice)}`,
+        `pay_plan:MONTHLY:${pricing.monthly.effectivePrice}`
+      ),
+      Markup.button.callback(
+        `👑 មួយជីវិត • ${formatUsdShort(pricing.lifetime.effectivePrice)}`,
+        `pay_plan:LIFETIME:${pricing.lifetime.effectivePrice}`
+      ),
     ],
   ];
   if (showFreeTrial) {
@@ -77,11 +149,6 @@ export const paymentCommandHandler = async (ctx) => {
     parse_mode: 'HTML',
     ...keyboard,
   });
-};
-
-const formatExpireDate = (dateValue) => {
-  if (!dateValue) return 'N/A';
-  return new Date(dateValue).toLocaleDateString('km-KH');
 };
 
 export const buildSubscriptionNotice = (subStatus, planType) => {
@@ -150,6 +217,8 @@ export const buildInvoiceCaption = ({ planTitle, amount, orderId, subStatus, pla
 export const createSelectPlanHandler = ({
   getOrCreateUser = findOrCreateUser,
   checkSubscription = checkUserActiveSubscription,
+  getPricing = getEffectivePricingForUser,
+  showPlans = paymentCommandHandler,
   createInvoice = createPaymentInvoice,
   generateCardBuffer = generateKhqrCardBuffer,
   saveUserState = upsertUserState,
@@ -176,14 +245,35 @@ export const createSelectPlanHandler = ({
       }
 
       const callbackData = ctx.callbackQuery?.data || '';
-      const planType = callbackData.split(':')[1] || 'MONTHLY';
-      const amount = planType === 'LIFETIME' ? 5.00 : 1.00;
+      const parts = callbackData.split(':');
+      const planType = parts[1] || 'MONTHLY';
+      const shownPrice = parts[2] !== undefined && parts[2] !== '' ? Number(parts[2]) : null;
       const planTitle = planType === 'LIFETIME' ? '👑 VIP Lifetime (មួយជីវិត)' : '🌟 VIP Monthly (៣០ ថ្ងៃ)';
 
-      const [{ user }, subStatus] = await Promise.all([
+      const [{ user }, subStatus, pricing] = await Promise.all([
         getOrCreateUser(ctx.from),
         checkSubscription(ctx.from?.id),
+        getPricing(ctx.from?.id),
       ]);
+
+      const activeOffer = planType === 'LIFETIME' ? pricing.lifetime : pricing.monthly;
+      const amount = activeOffer.effectivePrice;
+      const promotionId = activeOffer.promotion?.id || null;
+
+      if (
+        shownPrice !== null &&
+        Number.isFinite(shownPrice) &&
+        Math.abs(shownPrice - amount) > 0.001
+      ) {
+        await ctx.reply(
+          `⚠️ <b>តម្លៃកញ្ចប់ VIP ត្រូវបានផ្លាស់ប្តូរ!</b>\n\n` +
+            `Promotion មុននេះបានបញ្ចប់ ឬមានការកែប្រែ។ តម្លៃបច្ចុប្បន្នគឺ <b>${formatUsdFull(amount)} USD</b>។\n` +
+            `👉 <i>សូមជ្រើសរើសកញ្ចប់ពីតារាងតម្លៃថ្មីខាងក្រោម៖</i>`,
+          { parse_mode: 'HTML' }
+        );
+        await showPlans(ctx, { skipAnswerCb: true });
+        return;
+      }
 
       if (!user) {
         return ctx.reply('❌ មានបញ្ហាក្នុងការទាញយកគណនីរបស់អ្នក។ សូមចុច /start ម្តងទៀត។');
@@ -194,6 +284,7 @@ export const createSelectPlanHandler = ({
         userId: user.id,
         planType,
         amount,
+        ...(promotionId ? { promotionId } : {}),
       });
 
       if (!invoiceResult.success) {
@@ -240,7 +331,7 @@ export const createSelectPlanHandler = ({
       const keyboard = getInvoiceKeyboard(invoiceResult.orderId);
 
       try {
-        const merchantName = process.env.GATEWAY_MERCHANT_NAME || 'LuyRiel Merchant';
+        const { merchantName } = getGatewaySettingsSync();
         const cardBuffer = generateCardBuffer({
           qrBase64: invoiceResult.qrImage,
           merchantName,
@@ -305,10 +396,10 @@ export const createVerifyPaymentHandler = ({
         const user = await findUserById(activateResult.payment.userId);
         if (user) {
           clearUserState(user.id, 'VIP_ACTIVE');
-          const inviteResult = await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
 
           // ♻️ ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ — មិនបន្ថែមថ្ងៃ និងមិនផ្ញើវិក្កយបត្រម្ដងទៀត
           if (activateResult.alreadyProcessed) {
+            await sendInvite(user.telegramId, activateResult.payment.planType, orderId);
             await ctx.reply(
               `ℹ️ <b>ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ!</b>\n\n` +
               `សមាជិកភាពរបស់អ្នកសកម្មស្រាប់ — គ្មានការបន្ថែមថ្ងៃស្ទួនឡើយ។\n` +
@@ -318,29 +409,21 @@ export const createVerifyPaymentHandler = ({
             return;
           }
 
+          const inviteResult = await sendInvite(
+            user.telegramId,
+            activateResult.payment.planType,
+            orderId,
+            { sendDm: false }
+          );
+
           sendReceipt({ user, payment: activateResult.payment, orderId }).catch(() => {});
-          sendUserReceipt({
+          await sendUserReceipt({
             user,
             payment: activateResult.payment,
             subscription: activateResult.subscription,
             orderId,
             inviteLink: inviteResult?.inviteLink,
           }).catch(() => {});
-
-          if (activateResult.subscription?.planType === 'LIFETIME') {
-            await ctx.reply(
-              '✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ! សមាជិកភាព VIP Lifetime របស់អ្នកសកម្មរួចរាល់ហើយ។ សូមពិនិត្យមើលសារ invite link ខាងលើ ❤️'
-            );
-          } else if (activateResult.subscription?.expireDate) {
-            await ctx.reply(
-              `✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ!\n` +
-              `📅 <b>កាលបរិច្ឆេទផុតកំណត់ថ្មី:</b> ${formatExpireDate(activateResult.subscription.expireDate)}\n` +
-              `សូមពិនិត្យមើលសារ invite link ខាងលើ។`,
-              { parse_mode: 'HTML' }
-            );
-          } else {
-            await ctx.reply('✅ ការទូទាត់របស់អ្នកត្រូវបានផ្ទៀងផ្ទាត់ជោគជ័យ! សូមពិនិត្យមើលសារ invite link ខាងលើ។');
-          }
         }
       }
     } else {

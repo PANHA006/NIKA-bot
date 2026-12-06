@@ -11,8 +11,11 @@ import {
   cleanupExpiredPayments,
   expireFreeTrials,
   expireSubscriptions,
+  purgeNonVipMembersFromVipChats,
 } from './services/paymentService.js';
+import { createVipChatMemberGuard } from './handlers/vipChatGuard.js';
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
+import { loadSupportSettingsFromDb } from './services/supportSettingsService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
 import {
   deleteTelegramVideoPosts,
@@ -104,7 +107,7 @@ bot.use(async (ctx, next) => {
         discussionMessageId: ctx.message.message_id,
       },
       ctx.telegram
-    ).catch((err) => logger.warn({ error: err.message }, '⚠️ មិនអាចភ្ជាប់ Discussion thread:'));
+    ).catch((err) => logger.warn({ error: err.message }, 'Could not link discussion thread:'));
     return;
   }
 
@@ -114,7 +117,7 @@ bot.use(async (ctx, next) => {
     (ctx.message?.reply_to_message?.message_id || ctx.message?.message_thread_id)
   ) {
     await ingestEpisodeFromStorageComment(ctx.message, ctx.telegram).catch((err) =>
-      logger.warn({ error: err.message }, '⚠️ មិនអាចរក្សាទុក EP ពី Storage Comment:')
+      logger.warn({ error: err.message }, 'Could not save EP from storage comment:')
     );
     return;
   }
@@ -125,7 +128,7 @@ bot.use(async (ctx, next) => {
 // ចាប់យកវីដេអូដែល upload/forward ចូល Storage Channel (Database Storage)
 bot.on('channel_post', async (ctx) => {
   await saveStorageMediaFromChannelPost(ctx.channelPost).catch((err) =>
-    logger.warn({ error: err.message }, '⚠️ មិនអាចរក្សាទុក Storage Media:')
+    logger.warn({ error: err.message }, 'Could not save storage media:')
   );
 });
 
@@ -187,19 +190,21 @@ bot.hears(KEYBOARD_BUTTONS.VIDEO_THUMBNAIL, videoThumbnailCommandHandler);
 bot.hears(KEYBOARD_BUTTONS.HELP, helpCommandHandler);
 bot.hears(KEYBOARD_BUTTONS.SUPPORT, contactAdminHandler);
 
-// ៥. ចុះឈ្មោះ Message Handlers ទូទៅ
+// ៥. ចុះឈ្មោះ Message & Membership Handlers ទូទៅ
+bot.on('chat_member', createVipChatMemberGuard());
 bot.on('text', textMessageHandler);
 
 // ៦. គ្រប់គ្រង Errors ទូទៅ (Error Handling)
 bot.catch((err, ctx) => {
-  logger.error({ err, updateType: ctx?.updateType }, '❌ មានបញ្ហា Error កើតឡើងចំពោះ Update');
+  logger.error({ err, updateType: ctx?.updateType }, 'Unhandled bot update error');
 });
 
 // ៧. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
 const launchBot = async () => {
   try {
-    logger.info('🔄 កំពុងពិនិត្យការតភ្ជាប់ Database...');
+    logger.info('Checking database connection...');
     await connectDatabase();
+    await loadSupportSettingsFromDb();
     await seedDefaultChannelsIfEmpty();
     await loadActiveChannelsFromDb();
     await checkAllChannelsHealth();
@@ -238,7 +243,7 @@ const launchBot = async () => {
 
     // ដំណើរការ REST API សម្រាប់ Admin Dashboard
     const apiPort = process.env.PORT || 5000;
-    startApiServer(apiPort);
+    apiServer = startApiServer(apiPort);
 
     // ពិនិត្យ និងសម្អាត Payment ដែលផុតកំណត់ពេលចាប់ផ្ដើម និងរៀងរាល់ ១ នាទីម្ដង
     await cleanupExpiredPayments();
@@ -261,48 +266,75 @@ const launchBot = async () => {
     }, 5 * 60 * 1000);
     trialExpiryTimer.unref();
 
+    // 🧹 ស្កេន និងដក Free/Expired Users ចេញពី VIP Channel/Group រៀងរាល់ ៦ ម៉ោងម្ដង
+    purgeNonVipMembersFromVipChats().catch(() => {});
+    const vipPurgeTimer = setInterval(() => {
+      purgeNonVipMembersFromVipChats().catch(() => {});
+    }, 6 * 60 * 60 * 1000);
+    vipPurgeTimer.unref();
+
     // 🔔 រំលឹក User ដែលកញ្ចប់ MONTHLY នឹងផុតកំណត់ (រៀងរាល់ថ្ងៃ ម៉ោង ៩:០០)
     if (String(process.env.SUBSCRIPTION_REMINDER_ENABLED ?? 'true').toLowerCase() !== 'false') {
       startExpiryReminderCron({ hour: Number(process.env.SUBSCRIPTION_REMINDER_HOUR) || 9 });
     }
 
-    logger.info('📋 កំពុងចុះឈ្មោះ Telegram Commands Menu...');
+    logger.info('Registering Telegram commands menu...');
     await registerBotMenuCommands(bot);
 
-    logger.info('🚀 កំពុងដំណើរការ Telegram Bot...');
+    logger.info('Starting Telegram bot...');
     // ⚠️ Telegraf 4៖ `launch()` ជា long-polling loop ដែលមិន resolve
     // ដូច្នេះមិនត្រូវ `await` ទេ (បើ await នោះ log ជោគជ័យខាងក្រោមនឹងមិនដែលពុះឡើយ)។
     // getMe មុន ដើម្បីធានាថា Token ត្រឹមត្រូវ និងបំពេញ botInfo សម្រាប់ /api/health។
     bot.botInfo = await bot.telegram.getMe();
-    bot.launch().catch((error) => {
+    bot.launch({
+      allowedUpdates: ['message', 'callback_query', 'chat_member', 'my_chat_member', 'chat_join_request'],
+    }).catch((error) => {
       if (error.response?.error_code === 401) {
-        logger.fatal('❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
+        logger.fatal('Invalid BOT_TOKEN. Please check BOT_TOKEN in .env and try again.');
       } else {
-        logger.error({ err: error }, '❌ បរាជ័យក្នុងការ Launch Bot');
+        logger.error({ err: error }, 'Failed to launch bot');
       }
     });
     logger.info(
       { botUsername: bot.botInfo.username },
-      '✅ Bot បានដំណើរការជោគជ័យ និងកំពុងរង់ចាំទទួលសារ (Listening)...'
+      'Telegram bot started and listening for updates'
     );
   } catch (error) {
     if (error.response?.error_code === 401) {
-      logger.fatal('❌ BOT TOKEN មិនត្រឹមត្រូវ! សូមពិនិត្យមើល Token ក្នុងឯកសារ .env ម្តងទៀត។');
+      logger.fatal('Invalid BOT_TOKEN. Please check BOT_TOKEN in .env and try again.');
     } else {
-      logger.error({ err: error }, '❌ បរាជ័យក្នុងការ Launch Bot');
+      logger.error({ err: error }, 'Failed to launch bot');
     }
   }
 };
 
+let apiServer = null;
+
 launchBot();
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'Unhandled promise rejection');
+});
+
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'Uncaught exception — shutting down');
+  process.exit(1);
+});
 
 // Graceful Stop ពេលបិទកម្មវិធី (Ctrl+C ឬ Kill Process)
 const gracefulShutdown = async (signal) => {
-  logger.info({ signal }, '🛑 ទទួលបានសញ្ញា — កំពុងបិទ Bot និងផ្ដាច់ Database...');
-  bot.stop(signal);
+  logger.info({ signal }, 'Shutdown signal received — stopping bot and disconnecting database...');
+  try {
+    bot.stop(signal);
+  } catch {
+    // Bot may not be running yet during early startup/shutdown
+  }
+  if (apiServer) {
+    await new Promise((resolve) => apiServer.close(() => resolve()));
+  }
   await stopJobQueue().catch(() => {});
   await prisma.$disconnect();
-  logger.info('👋 បានបិទប្រព័ន្ធដោយសុវត្ថិភាព។');
+  logger.info('Shutdown complete.');
   process.exit(0);
 };
 

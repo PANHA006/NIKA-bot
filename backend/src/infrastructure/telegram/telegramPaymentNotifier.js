@@ -9,7 +9,7 @@ import {
  */
 export const telegramPaymentNotifier = {
   sendInviteLink: (telegramId, planType, orderId) =>
-    sendInviteLinkToUser(telegramId, planType, orderId),
+    sendInviteLinkToUser(telegramId, planType, orderId, { sendDm: false }),
   sendServiceReceipt: ({ user, payment, orderId }) =>
     sendPaymentReceiptToServiceChannel({ user, payment, orderId }),
   sendUserReceipt: ({ user, payment, subscription, orderId, inviteLink }) =>

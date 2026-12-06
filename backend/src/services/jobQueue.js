@@ -44,19 +44,19 @@ export const startJobQueue = async ({
   if (state.starting) return state.starting;
 
   if (!isEnabled()) {
-    logger.warn('⚠️ JOB_QUEUE_ENABLED=false — ប្រព័ន្ធនឹងផ្ញើសារបែប Synchronous');
+    logger.warn('JOB_QUEUE_ENABLED=false — running bulk jobs synchronously');
     return null;
   }
 
   if (!connectionString) {
-    logger.warn('⚠️ គ្មាន DATABASE_URL — មិនអាចចាប់ផ្ដើម Job queue បានទេ');
+    logger.warn('DATABASE_URL missing — cannot start job queue');
     return null;
   }
 
   state.starting = (async () => {
     try {
       const boss = bossFactory({ connectionString, schema: 'pgboss' });
-      boss.on('error', (error) => logger.error({ error: error.message }, '❌ pg-boss error:'));
+      boss.on('error', (error) => logger.error({ error: error.message }, 'pg-boss error:'));
 
       await boss.start();
       await boss.createQueue(VIDEO_POST_QUEUE);
@@ -67,10 +67,10 @@ export const startJobQueue = async ({
 
       state.boss = boss;
       state.ready = true;
-      logger.info('🧵 Job Queue (pg-boss) ដំណើរការរួចរាល់');
+      logger.info('Job Queue (pg-boss) started');
       return boss;
     } catch (error) {
-      logger.error({ error: error.message }, '⚠️ មិនអាចចាប់ផ្ដើម Job Queue បានទេ:');
+      logger.error({ error: error.message }, 'Failed to start job queue:');
       state.boss = null;
       state.ready = false;
       return null;
@@ -116,10 +116,10 @@ export const registerJobWorkers = async ({
       state.workerIds.push(id);
     }
 
-    logger.info('👷 Job Workers ចុះឈ្មោះរួចរាល់');
+    logger.info('Job workers registered');
     return true;
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មិនអាចចុះឈ្មោះ Job Worker បានទេ:');
+    logger.error({ error: error.message }, 'Failed to register job workers:');
     return false;
   }
 };
@@ -160,9 +160,9 @@ export const stopJobQueue = async () => {
   if (!state.boss) return;
   try {
     await state.boss.stop({ graceful: true, wait: true });
-    logger.info('🧵 Job Queue បានបិទដោយសុវត្ថិភាព');
+    logger.info('Job queue stopped gracefully');
   } catch (error) {
-    logger.warn({ error: error.message }, '⚠️ មិនអាចបិទ Job Queue បានទេ:');
+    logger.warn({ error: error.message }, 'Error stopping job queue:');
   } finally {
     state.boss = null;
     state.ready = false;

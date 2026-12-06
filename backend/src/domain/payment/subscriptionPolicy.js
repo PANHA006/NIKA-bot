@@ -28,7 +28,7 @@ export const calculateSubscriptionOutcome = ({
 
     return {
       action: 'UPDATE',
-      planType: existingSubscription.planType || planType,
+      planType: existingSubscription.planType === 'TRIAL' ? planType : existingSubscription.planType || planType,
       expireDate: new Date(baseDate.getTime() + 30 * DAY_MS),
     };
   }

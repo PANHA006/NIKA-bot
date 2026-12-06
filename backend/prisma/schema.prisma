@@ -26,6 +26,11 @@ enum PaymentStatus {
   FAILED
 }
 
+enum PromotionAudience {
+  ALL_USERS
+  FIRST_TIME_ONLY
+}
+
 enum ChannelRole {
   VIP
   SERVICE
@@ -113,16 +118,37 @@ model Payment {
   channelId      String?   @map("channel_id")
   inviteLink     String?   @map("invite_link")
   paidAt         DateTime? @map("paid_at")
+  promotionId    Int?      @map("promotion_id")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  promotion      Promotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
 
   @@index([userId, status])
   @@index([transactionRef])
   @@index([status, createdAt])
   @@index([createdAt])
   @@map("payments")
+}
+
+model Promotion {
+  id            Int               @id @default(autoincrement())
+  name          String            @map("name")
+  description   String?           @map("description")
+  audience      PromotionAudience @default(ALL_USERS) @map("audience")
+  monthlyPrice  Decimal?          @db.Decimal(10, 2) @map("monthly_price")
+  lifetimePrice Decimal?          @db.Decimal(10, 2) @map("lifetime_price")
+  isActive      Boolean           @default(true) @map("is_active")
+  startAt       DateTime?         @map("start_at")
+  endAt         DateTime?         @map("end_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  payments      Payment[]
+
+  @@index([isActive, startAt, endAt])
+  @@map("promotions")
 }
 
 model BroadcastLog {
@@ -211,4 +237,12 @@ model Channel {
 
   @@index([role, status])
   @@map("channels")
+}
+
+model AppSetting {
+  key       String   @id @map("key")
+  value     String   @map("value")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
 }

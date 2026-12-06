@@ -12,6 +12,7 @@ import {
   setChannelDiscussionId,
 } from '../../services/channelService.js';
 import { jobQueue } from '../../services/jobQueue.js';
+import { purgeNonVipMembersFromVipChats } from '../../services/paymentService.js';
 import { createRecoverChannelUseCase } from '../../application/use-cases/recoverChannel.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
@@ -26,7 +27,7 @@ const recoverChannelUseCase = createRecoverChannelUseCase({
   enqueueMigration: (payload) => jobQueue.enqueueChannelMigration(payload),
   enqueueVideoSync: (payload) => jobQueue.enqueueChannelSync(payload),
   fallbackRepost: (payload) => repostMissingVideosToChannel(payload),
-  onBackgroundError: (err) => logger.warn({ error: err.message }, '⚠️ Background video repost failed:'),
+  onBackgroundError: (err) => logger.warn({ error: err.message }, 'Background video repost failed:'),
 });
 const VALID_ROLES = new Set(['VIP', 'SERVICE', 'FREE', 'BACKUP', 'STORAGE']);
 const VALID_STATUSES = new Set(['LIVE', 'BANNED']);
@@ -321,6 +322,20 @@ router.post('/:id/check', async (req, res) => {
 // GET /api/channels/sync-status - ទាញស្ថានភាព Progress នៃការ Restore/Sync វីដេអូ ១០០+
 router.get('/sync-status', (_req, res) => {
   return res.json({ success: true, data: getChannelSyncProgress() });
+});
+
+// POST /api/channels/purge-free-vip - ស្កេន និងដក Free/Expired Users ចេញពី VIP Channel/Group
+router.post('/purge-free-vip', async (req, res) => {
+  try {
+    const result = await purgeNonVipMembersFromVipChats();
+    return res.json({
+      success: true,
+      data: result,
+      message: `បានពិនិត្យ ${result.checkedUsers} នាក់ និងដកចេញ ${result.removedUsers} នាក់ពី VIP Channel`,
+    });
+  } catch (error) {
+    return sendServerError(req, res, error);
+  }
 });
 
 // POST /api/channels/:id/sync-videos - បង្ហោះវីដេអូចាស់ៗដែលខ្វះទៅ Channel នេះជាជំហានៗ

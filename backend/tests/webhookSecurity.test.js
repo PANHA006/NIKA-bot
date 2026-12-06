@@ -171,8 +171,10 @@ describe('F1 — Payment webhook security', () => {
     assert.equal(body.success, true);
     assert.equal(inviteCalls.length, 1);
     assert.equal(inviteCalls[0].options.member_limit, 1);
-    assert.ok(sentMessages.length >= 2);
-    assert.equal(sentMessages[0].chatId, '7218162967');
-    assert.ok(sentMessages.some((m) => m.chatId === '7218162967' && /Official Receipt/i.test(m.text)));
+    const userMessages = sentMessages.filter((m) => m.chatId === '7218162967');
+    assert.equal(userMessages.length, 1);
+    assert.match(userMessages[0].text, /Official Receipt/i);
+    assert.match(userMessages[0].text, /អបអរសាទរ/);
+    assert.ok(sentMessages.some((m) => m.chatId === '-1005971383525'));
   });
 });

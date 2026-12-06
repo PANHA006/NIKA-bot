@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { apiFetch, parseSafeJson } from '../../api.js';
+import { apiFetch, formatApiError, parseSafeJson } from '../../api.js';
 import { buildThumbnailPayload, validateThumbnailInput } from '../../utils/dashboardHelpers.js';
 import VideoForm from './VideoForm.jsx';
 import VideoTable from './VideoTable.jsx';
@@ -134,8 +134,8 @@ export default function ThumbnailsTab({
       setNotice({ type: 'error', text: 'សូមជ្រើសរើស File រូបភាពតែប៉ុណ្ណោះ (JPG, PNG, WebP)' });
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      setNotice({ type: 'error', text: 'ទំហំរូបភាពត្រូវតែតូចជាង 2MB' });
+    if (file.size > 10 * 1024 * 1024) {
+      setNotice({ type: 'error', text: 'ទំហំរូបភាពត្រូវតែតូចជាង 10MB' });
       return;
     }
     const reader = new FileReader();
@@ -185,7 +185,7 @@ export default function ThumbnailsTab({
         onCreated();
         onCloseModal();
       } else {
-        setNotice({ type: 'error', text: data?.message || data?.error || 'ប្រតិបត្តិការបរាជ័យ' });
+        setNotice({ type: 'error', text: formatApiError(res, data) });
       }
     } catch (err) {
       setNotice({ type: 'error', text: err.message });

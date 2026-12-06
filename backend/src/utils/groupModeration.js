@@ -27,7 +27,7 @@ export const handleGroupServiceMessage = async (ctx) => {
   try {
     await ctx.deleteMessage();
   } catch (error) {
-    logger.warn({ chatId: ctx.chat?.id, error: error.message }, '⚠️ មិនអាចលុបសារ Join/Leave');
+    logger.warn({ chatId: ctx.chat?.id, error: error.message }, 'Could not delete join/leave service message');
   }
   return true;
 };

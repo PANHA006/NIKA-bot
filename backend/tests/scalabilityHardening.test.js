@@ -192,13 +192,15 @@ describe('Scalability hardening for 1000+ users', () => {
     );
     assert.equal(usrRes.success, true);
     const usrRows = sent[1].extra?.reply_markup?.inline_keyboard || [];
-    assert.equal(usrRows.length, 2);
-    assert.equal(usrRows[0].length, 2);
-    assert.equal(usrRows[0][0].text, '🧾 NIKA Service (Free)');
-    assert.equal(usrRows[0][1].text, '🎬 ចូល Free Channel');
+    assert.equal(usrRows.length, 3);
+    assert.equal(usrRows[0].length, 1);
+    assert.equal(usrRows[0][0].text, '🚀 ចូលរួម VIP Channel ឥឡូវនេះ');
+    assert.equal(usrRows[0][0].url, 'https://t.me/+vipOneTime');
     assert.equal(usrRows[1].length, 1);
-    assert.equal(usrRows[1][0].text, '🚀 ចូលរួម VIP Channel ឥឡូវនេះ');
-    assert.equal(usrRows[1][0].url, 'https://t.me/+vipOneTime');
+    assert.equal(usrRows[1][0].text, 'ℹ️ ពិនិត្យកាលបរិច្ឆេទសមាជិកភាព');
+    assert.equal(usrRows[2].length, 2);
+    assert.equal(usrRows[2][0].text, '🧾 NIKA Service (Free)');
+    assert.equal(usrRows[2][1].text, '🎬 ចូល Free Channel');
   });
 
   it('buildVideoCaption renders ONGOING and COMPLETE status labels', () => {

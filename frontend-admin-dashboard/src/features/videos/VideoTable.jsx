@@ -90,27 +90,65 @@ export default function VideoTable({
                 <td>
                   {(() => {
                     const meta = getVideoStatusMeta(t.status);
-                    return <span className={`mat-chip ${meta.className}`}>{meta.label}</span>;
+                    const isComplete = String(t.status || '').toUpperCase() === 'COMPLETE';
+                    return (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                          fontWeight: 600,
+                          fontSize: '13px',
+                          color: isComplete ? '#15803d' : 'var(--text-primary)',
+                        }}
+                      >
+                        {meta.label}
+                      </span>
+                    );
                   })()}
                 </td>
                 <td>
-                  <span
-                    className={`mat-chip ${Array.isArray(t.episodes) && t.episodes.length > 0 ? 'mat-chip-primary' : 'mat-chip-muted'}`}
-                  >
-                    🎞️ {Array.isArray(t.episodes) ? t.episodes.length : 0} EP
-                  </span>
+                  {(() => {
+                    const epCount = Array.isArray(t.episodes) ? t.episodes.length : 0;
+                    return (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                          fontWeight: 600,
+                          fontSize: '13px',
+                          color: epCount > 0 ? '#4f46e5' : 'var(--text-muted)',
+                        }}
+                      >
+                        🎞️ {epCount} EP
+                      </span>
+                    );
+                  })()}
                 </td>
                 <td>
                   {(() => {
                     const cov = t.channelCoverage;
-                    if (!cov) return <span className="mat-chip mat-chip-muted">-</span>;
+                    if (!cov) {
+                      return <span style={{ color: 'var(--text-muted)', fontSize: '13px' }}>-</span>;
+                    }
                     const allGood = cov.missing?.length === 0;
                     const missingRoles = (cov.missing || []).map((m) => m.role).join(', ');
                     const postedRoles = (cov.posted || []).map((p) => p.role).join(', ');
                     return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
                         <span
-                          className={`mat-chip ${allGood ? 'mat-chip-success' : 'mat-chip-amber'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            whiteSpace: 'nowrap',
+                            fontWeight: 600,
+                            fontSize: '13px',
+                            color: allGood ? '#15803d' : '#b45309',
+                          }}
                           title={`បានបង្ហោះ: ${postedRoles || 'គ្មាន'}${missingRoles ? ` | ខ្វះ: ${missingRoles}` : ''}`}
                         >
                           📡 {cov.postedCount}/{cov.totalTarget}

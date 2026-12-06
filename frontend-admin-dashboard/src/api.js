@@ -12,6 +12,18 @@ export async function parseSafeJson(response) {
 }
 
 /**
+ * បង្កើតសារកំហុសច្បាស់លាស់ពី API response ឬ Proxy error (502/504/500 non-JSON)។
+ */
+export function formatApiError(response, data, fallback = 'ប្រតិបត្តិការបរាជ័យ') {
+  if (data?.message) return data.message;
+  if (data?.error) return data.error;
+  if (!data && response?.status >= 500) {
+    return `មិនអាចភ្ជាប់ទៅ Backend Server បានទេ — សូមពិនិត្យថា Backend កំពុងដំណើរការ (HTTP ${response.status})`;
+  }
+  return fallback;
+}
+
+/**
  * Wrapper ជុំវិញ fetch សម្រាប់ Admin API។
  *
  * ការផ្ទៀងផ្ទាត់ធ្វើតាម **httpOnly cookie** (`nika_admin_token`) ដែល browser

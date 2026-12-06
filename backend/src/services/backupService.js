@@ -1,12 +1,16 @@
 import fs from 'node:fs/promises';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createGzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 
-export const DEFAULT_BACKUP_DIR = process.env.BACKUP_DIR?.trim() || '/backups';
+export const DEFAULT_BACKUP_DIR =
+  process.env.BACKUP_DIR?.trim() ||
+  (process.platform !== 'win32' && existsSync('/backups')
+    ? '/backups'
+    : path.resolve(process.cwd(), '..', 'backups'));
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9_.-]+\.sql\.gz$/;
 
 export const isSafeBackupFilename = (filename) => {
@@ -66,10 +70,34 @@ const formatStamp = (date = new Date()) => {
   );
 };
 
+const runPgDumpToFile = async ({ cmd, args, tmpPath }) => {
+  const dumpProc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  let stderrText = '';
+  dumpProc.stderr.on('data', (chunk) => {
+    stderrText += chunk.toString();
+  });
+
+  const exitPromise = new Promise((resolve, reject) => {
+    dumpProc.on('error', reject);
+    dumpProc.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderrText.trim() || `${cmd} exited with code ${code}`));
+    });
+  });
+
+  await Promise.all([
+    pipeline(dumpProc.stdout, createGzip({ level: 9 }), createWriteStream(tmpPath)),
+    exitPromise,
+  ]);
+};
+
 export const createDatabaseBackup = async ({
   backupDir = DEFAULT_BACKUP_DIR,
   databaseUrl = process.env.DATABASE_URL,
   dbName = process.env.POSTGRES_DB || 'nika_vip_bot_db',
+  dbUser = process.env.POSTGRES_USER || 'postgres',
+  postgresContainer = process.env.POSTGRES_CONTAINER || 'nika_postgres',
 } = {}) => {
   if (activeBackupPromise) {
     return activeBackupPromise;
@@ -87,30 +115,33 @@ export const createDatabaseBackup = async ({
     const finalPath = path.join(backupDir, filename);
     const tmpPath = `${finalPath}.tmp`;
 
-    const dumpProc = spawn(
-      'pg_dump',
-      ['--clean', '--if-exists', '--no-owner', databaseUrl],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
-    );
-
-    let stderrText = '';
-    dumpProc.stderr.on('data', (chunk) => {
-      stderrText += chunk.toString();
-    });
-
-    const exitPromise = new Promise((resolve, reject) => {
-      dumpProc.on('error', reject);
-      dumpProc.on('close', (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(stderrText.trim() || `pg_dump exited with code ${code}`));
-      });
-    });
-
     try {
-      await Promise.all([
-        pipeline(dumpProc.stdout, createGzip({ level: 9 }), createWriteStream(tmpPath)),
-        exitPromise,
-      ]);
+      try {
+        await runPgDumpToFile({
+          cmd: 'pg_dump',
+          args: ['--clean', '--if-exists', '--no-owner', databaseUrl],
+          tmpPath,
+        });
+      } catch (err) {
+        if (err?.code !== 'ENOENT') throw err;
+        // Fallback សម្រាប់ Windows / Local dev ដែលគ្មាន pg_dump ក្នុង PATH → រត់តាម Docker postgres container
+        await runPgDumpToFile({
+          cmd: 'docker',
+          args: [
+            'exec',
+            postgresContainer,
+            'pg_dump',
+            '-U',
+            dbUser,
+            '--clean',
+            '--if-exists',
+            '--no-owner',
+            dbName,
+          ],
+          tmpPath,
+        });
+      }
+
       await fs.rename(tmpPath, finalPath);
       const stat = await fs.stat(finalPath);
       const sha256 = await computeFileSha256(finalPath);
@@ -122,6 +153,9 @@ export const createDatabaseBackup = async ({
       };
     } catch (err) {
       await fs.unlink(tmpPath).catch(() => {});
+      if (err?.code === 'ENOENT') {
+        throw new Error('មិនមាន pg_dump ឬ Docker នៅលើម៉ាស៊ីននេះទេ — សូមបើក Docker ឬដំឡើង postgresql-client');
+      }
       throw err;
     }
   })();

@@ -117,7 +117,7 @@ export const buildServiceReceiptMessage = ({ user, payment, orderId }) => {
 export const buildUserReceiptMessage = ({ user, payment, subscription, orderId }) => {
   const safeName = escapeHtml(user?.name || 'សមាជិក');
   const planLabel = formatPlanLabel(payment?.planType);
-  const amount = Number(payment?.amount ?? (payment?.planType === 'LIFETIME' ? 5 : 1)).toFixed(2);
+  const amount = Number(payment?.amount ?? (payment?.planType === 'LIFETIME' ? 15 : 4)).toFixed(2);
   const paidDate = new Date(payment?.paidAt || Date.now()).toLocaleString('km-KH');
   const resolvedOrderId = escapeHtml(orderId || payment?.orderId || 'N/A');
   const txRef = payment?.transactionRef ? escapeHtml(payment.transactionRef) : null;
@@ -128,7 +128,8 @@ export const buildUserReceiptMessage = ({ user, payment, subscription, orderId }
       : '';
 
   return (
-    `🧾 <b>វិក្កយបត្របង់ប្រាក់ផ្លូវការ (Official Receipt) ✅</b>\n\n` +
+    `🎉 <b>អបអរសាទរ! ការទូទាត់ប្រាក់ទទួលបានជោគជ័យ 🎁</b>\n\n` +
+    `🧾 <b>វិក្កយបត្របង់ប្រាក់ផ្លូវការ (Official Receipt) ✅</b>\n` +
     `👤 <b>អតិថិជន:</b> ${safeName}\n` +
     `📦 <b>កញ្ចប់:</b> ${planLabel}\n` +
     `💲 <b>ចំនួនទឹកប្រាក់:</b> $${amount} USD\n` +
@@ -136,7 +137,9 @@ export const buildUserReceiptMessage = ({ user, payment, subscription, orderId }
     (txRef ? `\n🔖 <b>Transaction Ref:</b> <code>${txRef}</code>` : '') +
     `\n⏰ <b>កាលបរិច្ឆេទបង់ប្រាក់:</b> ${paidDate}` +
     `${expireLine}\n` +
-    `⚡ <b>ស្ថានភាព:</b> ✅ PAID`
+    `⚡ <b>ស្ថានភាព:</b> ✅ PAID\n\n` +
+    `🔒 <b>សុវត្ថិភាព:</b> តំណភ្ជាប់ប្រើបានសម្រាប់តែអ្នក ១ នាក់គត់ (សុពលភាព ២៤ ម៉ោង)\n` +
+    `⚡ <b>ការធានា:</b> អាចចូល Channel ថ្មីបានរហូតតាម /mychannel`
   );
 };
 
@@ -149,7 +152,7 @@ export const sendPaymentReceiptToServiceChannel = async (
   channelId = getActiveServiceChannelId()
 ) => {
   if (!channelId) {
-    logger.warn('⚠️ មិនទាន់បានកំណត់ SERVICE_CHANNEL_ID — រំលងការផ្ញើ Receipt');
+    logger.warn('SERVICE_CHANNEL_ID is not configured — skipping receipt');
     return { success: false, error: 'Service Channel ID not configured' };
   }
 
@@ -167,7 +170,7 @@ export const sendPaymentReceiptToServiceChannel = async (
     );
     return { success: true };
   } catch (error) {
-    logger.warn({ channelId, error: error.message }, '⚠️ មិនអាចផ្ញើ Receipt ទៅ NIKA sevice ({channelId}):');
+    logger.warn({ channelId, error: error.message }, 'Could not send receipt to service channel {channelId}:');
     return { success: false, error: error.message };
   }
 };
@@ -188,27 +191,28 @@ export const sendPaymentReceiptToUser = async (
     const { serviceUrl, freeUrl } = await resolveReceiptLinks(telegram);
     const resolvedInviteLink = inviteLink || payment?.inviteLink || null;
 
-    const topRow = [];
+    const bottomRow = [];
     if (serviceUrl) {
-      topRow.push(Markup.button.url('🧾 NIKA Service (Free)', serviceUrl));
+      bottomRow.push(Markup.button.url('🧾 NIKA Service (Free)', serviceUrl));
     }
     if (freeUrl) {
-      topRow.push(Markup.button.url('🎬 ចូល Free Channel', freeUrl));
+      bottomRow.push(Markup.button.url('🎬 ចូល Free Channel', freeUrl));
     }
 
     const rows = [];
-    if (topRow.length > 0) rows.push(topRow);
     if (resolvedInviteLink) {
       rows.push([Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', resolvedInviteLink)]);
     }
+    rows.push([Markup.button.callback('ℹ️ ពិនិត្យកាលបរិច្ឆេទសមាជិកភាព', 'btn_check_sub')]);
+    if (bottomRow.length > 0) rows.push(bottomRow);
 
-    const extraMarkup = rows.length > 0 ? Markup.inlineKeyboard(rows) : {};
+    const extraMarkup = Markup.inlineKeyboard(rows);
     await withTelegramRetry(() =>
       telegram.sendMessage(user.telegramId, message, { parse_mode: 'HTML', ...extraMarkup })
     );
     return { success: true };
   } catch (error) {
-    logger.warn({ telegramId: user.telegramId, error: error.message }, '⚠️ មិនអាចផ្ញើ Receipt ទៅ User {telegramId}:');
+    logger.warn({ telegramId: user.telegramId, error: error.message }, 'Could not send receipt to user {telegramId}:');
     return { success: false, error: error.message };
   }
 };

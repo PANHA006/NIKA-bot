@@ -9,10 +9,10 @@ export const prisma = new PrismaClient({
 export const connectDatabase = async () => {
   try {
     await prisma.$connect();
-    logger.info('✅ បានភ្ជាប់ទៅកាន់ PostgreSQL Database ដោយជោគជ័យ!');
+    logger.info('Connected to PostgreSQL database');
     return true;
   } catch (error) {
-    logger.warn({ error: error.message }, '⚠️ មិនអាចភ្ជាប់ទៅកាន់ Database បានទេ (សូមពិនិត្យមើល DATABASE_URL ឬបើក Docker DB):');
+    logger.warn({ error: error.message }, 'Could not connect to database (check DATABASE_URL or start Docker DB):');
     return false;
   }
 };

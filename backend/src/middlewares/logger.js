@@ -10,10 +10,10 @@ export const loggerMiddleware = async (ctx, next) => {
   const messageType = ctx.updateType;
   const text = ctx.message?.text || ctx.callbackQuery?.data || '(Non-text interaction)';
 
-  logger.info({ username, messageType, text }, '📩 សារថ្មីពីអ្នកប្រើ');
+  logger.info({ username, messageType, text }, 'Incoming user message');
 
   await next();
 
   const ms = Date.now() - start;
-  logger.info({ username, durationMs: ms }, '⚡ ឆ្លើយតបរួចរាល់');
+  logger.info({ username, durationMs: ms }, 'Handled user message');
 };

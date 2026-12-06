@@ -17,7 +17,7 @@ export const sendServerError = (req, res, error, { field = 'error', message } = 
   if (req?.log) {
     req.log.error({ err: error }, 'API route error');
   } else {
-    logger.error({ err: error }, '❌ API route error');
+    logger.error({ err: error }, 'API route error');
   }
 
   const isProd = process.env.NODE_ENV === 'production';

@@ -11,6 +11,8 @@ import statsRouter from './routes/stats.js';
 import paymentRouter from './routes/payment.js';
 import backupRouter from './routes/backup.js';
 import channelsRouter from './routes/channels.js';
+import promotionsRouter from './routes/promotions.js';
+import settingsRouter from './routes/settings.js';
 import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
@@ -105,7 +107,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
     app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   } else if (trustProxy.toLowerCase() === 'true') {
     logger.warn(
-      '⚠️ TRUST_PROXY=true មិនត្រូវបានទទួលយកទេ (អនុញ្ញាតឱ្យក្លែង IP)។ សូមកំណត់ជាចំនួន hop ដូចជា 1។'
+      'TRUST_PROXY=true is not accepted because it allows IP spoofing; set it to a hop count such as 1'
     );
   }
 
@@ -142,7 +144,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   // Webhook ត្រូវការ raw body សម្រាប់ HMAC (បើមាន header signature) — ដូច្នេះរក្សា rawBody
   app.use(
     express.json({
-      limit: '5mb',
+      limit: '16mb',
       verify: (req, res, buf) => {
         if (req.originalUrl?.includes('/api/payment/webhook')) {
           req.rawBody = buf?.toString('utf8') || '';
@@ -193,6 +195,8 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   app.use('/api/thumbnails', requireAdminAuth, thumbnailsRouter);
   app.use('/api/stats', requireAdminAuth, statsRouter);
   app.use('/api/channels', requireAdminAuth, channelsRouter);
+  app.use('/api/promotions', requireAdminAuth, promotionsRouter);
+  app.use('/api/settings', requireAdminAuth, settingsRouter);
 
   // Payment Routes (/webhook is public, admin endpoints are protected inside router)
   app.use('/api/payment', paymentRouter);
@@ -210,7 +214,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   app.use((err, req, res, next) => {
     const status = Number(err.status || err.statusCode) || 500;
     if (req.log) req.log.error({ err }, 'Unhandled API error');
-    else logger.error({ err }, '❌ Unhandled API error');
+    else logger.error({ err }, 'Unhandled API error');
 
     res.status(status).json({
       success: false,
@@ -225,6 +229,6 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
 export const startApiServer = (port = process.env.PORT || 5000) => {
   const app = createApiApp();
   return app.listen(port, () => {
-    logger.info({ port }, '🌐 Admin REST API Server កំពុងដំណើរការ');
+    logger.info({ port }, 'Admin REST API server listening');
   });
 };

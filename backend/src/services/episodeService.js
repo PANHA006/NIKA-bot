@@ -504,7 +504,7 @@ export const postPendingEpisodesToDiscussion = async (
         if (delayMs > 0) await sleep(delayMs);
       } catch (error) {
         failedCount += 1;
-        logger.warn({ episodeNumber: ep.episodeNumber, role: target.role, discussionChatId: target.thread.discussionChatId, error: error.message }, '⚠️ មិនអាចបង្ហោះ EP ទៅ Comment');
+        logger.warn({ episodeNumber: ep.episodeNumber, role: target.role, discussionChatId: target.thread.discussionChatId, error: error.message }, 'Could not post EP comment');
       }
     }
   }

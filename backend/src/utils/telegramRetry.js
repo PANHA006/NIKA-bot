@@ -51,7 +51,7 @@ export const withTelegramRetry = async (
       }
 
       const waitMs = Math.min(retryAfter * 1000, maxWaitMs);
-      logger.warn({ waitSeconds: Math.round(waitMs / 1000), attempt, maxAttempts: maxAttempts - 1 }, '⏳ Telegram 429 — រង់ចាំ រួចព្យាយាមម្ដងទៀត');
+      logger.warn({ waitSeconds: Math.round(waitMs / 1000), attempt, maxAttempts: maxAttempts - 1 }, 'Telegram 429 — waiting before retry');
       await sleepImpl(waitMs);
     }
   }

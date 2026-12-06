@@ -2,7 +2,13 @@
 
 > ⚠️ **សំខាន់**: រត់លើបរិស្ថាន **Local / Staging** តែប៉ុណ្ណោះ — ហាមរត់លើ Production DB ឬ Telegram Token ពិត។
 
-## ១. HTTP API Load Test (Node.js — មិនបាច់ដំឡើង k6)
+## ១. Self-Contained API + Webhook + Rate-Limit Load Test (មិនបាច់បើក DB/Server មុន)
+
+```bash
+node scripts/load-test/api-self-contained-load.mjs
+```
+
+## ២. HTTP API Load Test (Node.js — តេស្តលើ Server កំពុងរត់)
 
 ```bash
 # Health check load (25 concurrent, 250 requests)

@@ -11,8 +11,8 @@ const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TE
 // F24 — បើគ្មាន BOT_TOKEN ក្នុង production ត្រូវឈប់ភ្លាម ជំនួសការរត់ដោយ Token ក្លែងក្លាយ
 // (Token ក្លែងក្លាយធ្វើឱ្យ Bot មិនដំណើរការ ប៉ុន្តែ API នៅ accept request — ពិបាករកមូលហេតុ)
 if (!botToken || botToken === 'your_telegram_bot_token_here') {
-  logger.fatal('❌ ERROR: BOT_TOKEN មិនទាន់ត្រូវបានកំណត់ក្នុងឯកសារ .env នៅឡើយទេ!');
-  logger.error('សូមបើកឯកសារ .env រួចដាក់ Token ដែលទទួលបានពី @BotFather។');
+  logger.fatal('BOT_TOKEN is not set in .env');
+  logger.error('Please set BOT_TOKEN in .env from @BotFather.');
 
   if (!isTestEnv) {
     process.exit(1);

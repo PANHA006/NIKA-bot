@@ -13,7 +13,7 @@ import {
   validateThumbnailInput,
   validateUserInput,
 } from '../src/utils/dashboardHelpers.js';
-import { apiFetch, parseSafeJson } from '../src/api.js';
+import { apiFetch, formatApiError, parseSafeJson } from '../src/api.js';
 
 describe('dashboardHelpers unit tests', () => {
   it('computes user activity status based on 24h window', () => {
@@ -102,6 +102,13 @@ describe('thumbnail form helpers', () => {
       validateThumbnailInput({ videoTitle: ' Upload ', videoThumbnail: 'data:image/png;base64,AAAA' }),
       { valid: true, error: null }
     );
+    const fiveMbBase64 = `data:image/jpeg;base64,${'A'.repeat(5 * 1024 * 1024)}`;
+    assert.deepEqual(validateThumbnailInput({ videoTitle: '5MB', videoThumbnail: fiveMbBase64 }), {
+      valid: true,
+      error: null,
+    });
+    const overTenMbBase64 = `data:image/jpeg;base64,${'A'.repeat(14 * 1024 * 1024 + 1)}`;
+    assert.equal(validateThumbnailInput({ videoTitle: 'Over', videoThumbnail: overTenMbBase64 }).valid, false);
   });
 
   it('builds normalized thumbnail payload', () => {
@@ -192,6 +199,13 @@ describe('DB status color and apiFetch resilience', () => {
     );
     assert.equal(postCalls, 1);
     assert.equal(resPost.status, 500);
+  });
+
+  it('formatApiError explains proxy/backend failures when response has no JSON', () => {
+    const proxyErr = new Response('', { status: 502 });
+    const msg = formatApiError(proxyErr, null);
+    assert.ok(msg.includes('HTTP 502'));
+    assert.equal(formatApiError(new Response('', { status: 400 }), { error: 'Bad' }), 'Bad');
   });
 });
 

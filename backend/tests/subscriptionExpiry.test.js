@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
 import { createApiApp } from '../src/api/server.js';
 import { createAdminToken } from '../src/services/authService.js';
-import { expireSubscriptions } from '../src/services/paymentService.js';
+import { expireSubscriptions, removeUserFromVipChats } from '../src/services/paymentService.js';
 
 /**
  * F5 — Subscription expiry
@@ -127,5 +127,70 @@ describe('F5 — Subscription expiry handling', () => {
     assert.equal(some.status, 'ACTIVE');
     assert.equal(some.OR[0].planType, 'LIFETIME');
     assert.ok(some.OR[1].expireDate.gt instanceof Date);
+  });
+
+  it('GET /api/users filters expired rows in include.subscriptions and prioritizes LIFETIME', async () => {
+    let capturedIncludeWhere = null;
+
+    prisma.user = {
+      findMany: async (args) => {
+        capturedIncludeWhere = args.include.subscriptions.where;
+        return [
+          {
+            id: 1,
+            telegramId: '100',
+            name: 'Multi Sub User',
+            subscriptions: [
+              { planType: 'TRIAL', expireDate: new Date('2026-12-05T00:00:00.000Z') },
+              { planType: 'LIFETIME', expireDate: null },
+            ],
+          },
+        ];
+      },
+      count: async () => 1,
+    };
+
+    const res = await fetch(`${baseUrl}/api/users`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 200);
+
+    assert.equal(capturedIncludeWhere.status, 'ACTIVE');
+    assert.equal(capturedIncludeWhere.OR[0].planType, 'LIFETIME');
+    assert.ok(capturedIncludeWhere.OR[1].expireDate.gt instanceof Date);
+
+    const body = await res.json();
+    assert.equal(body.data[0].vipPlan, 'LIFETIME');
+    assert.equal(body.data[0].vipExpireDate, null);
+  });
+
+  it('removeUserFromVipChats retries on Telegram 429 rate limits', async () => {
+    const originalChannel = prisma.channel;
+    prisma.channel = {
+      findMany: async () => [{ channelId: '-1001234', discussionChatId: null }],
+    };
+
+    let banAttempts = 0;
+    let unbanAttempts = 0;
+    const fakeTelegram = {
+      banChatMember: async () => {
+        banAttempts += 1;
+        if (banAttempts === 1) {
+          throw { response: { error_code: 429, parameters: { retry_after: 0 } } };
+        }
+      },
+      unbanChatMember: async () => {
+        unbanAttempts += 1;
+      },
+    };
+
+    try {
+      const result = await removeUserFromVipChats('999', { telegram: fakeTelegram });
+      assert.deepEqual(result, { removedChats: 1 });
+      assert.equal(banAttempts, 2);
+      assert.equal(unbanAttempts, 1);
+    } finally {
+      prisma.channel = originalChannel;
+    }
   });
 });

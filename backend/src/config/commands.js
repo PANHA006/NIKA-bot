@@ -21,8 +21,8 @@ export const BOT_COMMANDS = [
 export const registerBotMenuCommands = async (bot) => {
   try {
     await bot.telegram.setMyCommands(BOT_COMMANDS);
-    logger.info('✅ បានចុះឈ្មោះ Bot Commands Menu ទៅកាន់ Telegram ដោយជោគជ័យ!');
+    logger.info('Registered Bot commands menu with Telegram');
   } catch (error) {
-    logger.warn({ error: error.message }, '⚠️ មិនអាចចុះឈ្មោះ Bot Commands Menu បានទេ (សូមពិនិត្យមើល Token):');
+    logger.warn({ error: error.message }, 'Could not register Bot commands menu (check BOT_TOKEN):');
   }
 };

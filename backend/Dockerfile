@@ -9,8 +9,8 @@ WORKDIR /app
 COPY package*.json ./
 COPY prisma ./prisma/
 
-# ដំឡើង dependencies និង generate Prisma Client
-RUN npm install
+# ដំឡើង dependencies តាម lockfile និង generate Prisma Client
+RUN npm ci
 RUN npx prisma generate
 
 # ចម្លង Source Code ទាំងអស់
@@ -19,7 +19,7 @@ COPY . .
 # កំណត់បរិស្ថាន Production
 ENV NODE_ENV=production
 
-# ដំណើរការ Prisma migrations (មិនប្រើ db push) រួច Launch Bot
-# ⚠️ បើ Database មានស្រាប់ (បង្កើតដោយ db push ពីមុន) ត្រូវ Baseline ម្ដង៖
-#    docker compose exec backend npx prisma migrate resolve --applied 20261201100000_init
-CMD ["sh", "-c", "npx prisma migrate deploy && node src/index.js"]
+EXPOSE 5000
+
+# ដំណើរការ Prisma migrations រួចប្រើ exec ដើម្បីបញ្ជូន SIGTERM ទៅ Node.js ត្រឹមត្រូវ
+CMD ["sh", "-c", "npx prisma migrate deploy && exec node src/index.js"]

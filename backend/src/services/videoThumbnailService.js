@@ -20,10 +20,10 @@ export const createVideoThumbnail = async ({ videoTitle, videoThumbnail, descrip
         status: String(status || 'ONGOING').toUpperCase() === 'COMPLETE' ? 'COMPLETE' : 'ONGOING',
       },
     });
-    logger.info({ videoTitle, record_id: record.id }, '✅ បានរក្សាទុក Video Thumbnail ថ្មី: "{videoTitle}" [ID: {record_id}]');
+    logger.info({ videoTitle, record_id: record.id }, 'Saved new video thumbnail "{videoTitle}" [ID: {record_id}]');
     return record;
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការរក្សាទុក Video Thumbnail:');
+    logger.error({ error: error.message }, 'Error saving video thumbnail:');
     throw error;
   }
 };
@@ -39,7 +39,7 @@ export const getVideoThumbnailById = async (id) => {
       where: { id: Number(id) },
     });
   } catch (error) {
-    logger.error({ id, error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយក Video Thumbnail ID {id}:');
+    logger.error({ id, error: error.message }, 'Error fetching video thumbnail ID {id}:');
     return null;
   }
 };
@@ -56,7 +56,7 @@ export const getRecentVideoThumbnails = async (limit = 10) => {
       take: limit,
     });
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails:');
+    logger.error({ error: error.message }, 'Error fetching recent video thumbnails:');
     return [];
   }
 };
@@ -80,7 +80,7 @@ export const getPaginatedVideoThumbnails = async ({ page = 1, limit = 10 } = {})
 
     return { items, total, page: safePage, totalPages };
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មានបញ្ហាក្នុងការទាញយកបញ្ជី Video Thumbnails (paginated):');
+    logger.error({ error: error.message }, 'Error fetching paginated video thumbnails:');
     return { items: [], total: 0, page: 1, totalPages: 1 };
   }
 };

@@ -126,7 +126,7 @@ export const uploadDataUrlToObjectStorage = async (
     });
 
     if (!res.ok) {
-      logger.warn({ res_status: res.status }, '⚠️ Object storage upload failed ({res_status}) — fallback to original value');
+      logger.warn({ res_status: res.status }, 'Object storage upload failed ({res_status}) — fallback to original value');
       return { uploaded: false, url: value };
     }
 
@@ -137,7 +137,7 @@ export const uploadDataUrlToObjectStorage = async (
       key,
     };
   } catch (error) {
-    logger.warn({ error: error.message }, '⚠️ Object storage upload error — fallback to original value:');
+    logger.warn({ error: error.message }, 'Object storage upload error — fallback to original value:');
     return { uploaded: false, url: value };
   }
 };

@@ -67,6 +67,32 @@ describe('Profile / 👤 គណនីរបស់ខ្ញុំ feature', () =>
     assert.match(text, /💎 <b>សមាជិកភាព:<\/b> 👑 <b>VIP Lifetime<\/b>\n⏳ <b>សុពលភាព:<\/b> គ្មានថ្ងៃផុតកំណត់/);
   });
 
+  it('shows VIP Free Trial membership label and upgrade button for TRIAL user', async () => {
+    const handler = createProfileHandler({
+      getOrCreateUser: async () => ({ user: mockUser }),
+      checkSubscription: async () => ({
+        hasAccess: true,
+        planType: 'TRIAL',
+        expireDate: '2026-12-06T14:18:33.000Z',
+      }),
+      getPricing: async () => ({
+        monthly: { effectivePrice: 1 },
+        lifetime: { effectivePrice: 7 },
+      }),
+    });
+
+    const { ctx, calls } = createMockContext();
+    await handler(ctx);
+
+    assert.equal(calls.replyWithHTML.length, 1);
+    const { text, extra } = calls.replyWithHTML[0];
+    assert.match(text, /💎 <b>សមាជិកភាព:<\/b> 🎁 <b>VIP Free Trial \(១ ថ្ងៃ\)<\/b>\n⏳ <b>ផុតកំណត់នៅ:<\/b>/);
+    assert.doesNotMatch(text, /VIP Monthly/);
+    assert.equal(extra.reply_markup.inline_keyboard.length, 2);
+    assert.equal(extra.reply_markup.inline_keyboard[1][0].callback_data, 'btn_view_plans');
+    assert.equal(extra.reply_markup.inline_keyboard[1][0].text, '🌟 ជាវកញ្ចប់ VIP ($1 / $7)');
+  });
+
   it('shows Free User membership label when user has no active subscription', async () => {
     const handler = createProfileHandler({
       getOrCreateUser: async () => ({ user: mockUser }),

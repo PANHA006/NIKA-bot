@@ -72,6 +72,14 @@ describe('Clean Architecture Phase 1 — Pure Domain Layer', () => {
     assert.equal(upgraded.planType, 'LIFETIME');
     assert.equal(upgraded.expireDate, null);
 
+    const trialUpgraded = calculateSubscriptionOutcome({
+      planType: 'MONTHLY',
+      existingSubscription: { planType: 'TRIAL', expireDate: new Date('2026-12-02T00:00:00Z') },
+      now,
+    });
+    assert.equal(trialUpgraded.action, 'UPDATE');
+    assert.equal(trialUpgraded.planType, 'MONTHLY');
+
     assert.equal(isPaymentAmountValid(1.0, 1.0), true);
     assert.equal(isPaymentAmountValid(5.0, 1.0), false);
     assert.equal(isPaymentAmountValid(5.0, undefined), true);

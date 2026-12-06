@@ -3,32 +3,27 @@ import {
   checkUserActiveSubscription,
   hasUsedFreeTrial,
 } from '../../services/paymentService.js';
+import { getSupportSettingsSync } from '../../services/supportSettingsService.js';
 
 export const buildFreeTrialButton = (trialUsed) =>
   trialUsed
     ? Markup.button.callback('🔒 Free Trial បានបញ្ចប់ហើយ', 'btn_free_trial_ended')
     : Markup.button.callback('🎁 សាកល្បង VIP ឥតគិតថ្លៃ (1 ថ្ងៃ)', 'btn_free_trial');
 
-const DEFAULT_ADMIN_USERNAME = 'users_your_baby';
-const SERVICE_HOURS = '8:00 AM - 10:00 PM រៀងរាល់ថ្ងៃ';
-
 /**
  * ទាញយកព័ត៌មាន Admin (username និង Telegram URL)
- * កាត់សញ្ញា @ ខាងមុខចេញ ប្រសិនបើមានកំណត់ក្នុង environment variable
+ * កាត់សញ្ញា @ ខាងមុខចេញ ប្រសិនបើមានកំណត់ក្នុង DB ឬ environment variable
  */
 export const getAdminContactInfo = () => {
-  const rawUsername = process.env.SUPPORT_ADMIN_USERNAME?.trim() || DEFAULT_ADMIN_USERNAME;
-  const username = rawUsername.replace(/^@+/, '');
-  const url = `https://t.me/${username}`;
-
-  return { username, url };
+  const { username, url, serviceHours } = getSupportSettingsSync();
+  return { username, url, serviceHours };
 };
 
 /**
  * បង្កើតសារពិពណ៌នាសម្រាប់ប៊ូតុង 📞 ទាក់ទង Admin
  */
 export const buildSupportMessage = () => {
-  const { username, url } = getAdminContactInfo();
+  const { username, url, serviceHours } = getAdminContactInfo();
 
   return (
     `📞 <b>ទំនាក់ទំនង Admin (Customer Support)</b>\n\n` +
@@ -36,7 +31,7 @@ export const buildSupportMessage = () => {
     `ឬជួបបញ្ហាក្នុងការចូល VIP Channel សូមទាក់ទងមកកាន់ Admin ដោយផ្ទាល់៖\n\n` +
     `• 💬 <b>Telegram Admin:</b> @${username}\n` +
     `• 🔗 <b>តំណភ្ជាប់ផ្ទាល់:</b> ${url}\n` +
-    `• ⏰ <b>ម៉ោងបម្រើសេវាកម្ម:</b> ${SERVICE_HOURS}\n\n` +
+    `• ⏰ <b>ម៉ោងបម្រើសេវាកម្ម:</b> ${serviceHours}\n\n` +
     `👉 <i>សូមចុចប៊ូតុងខាងក្រោមដើម្បីផ្ញើសារទៅកាន់ Admin ភ្លាមៗ៖</i>`
   );
 };

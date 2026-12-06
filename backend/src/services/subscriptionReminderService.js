@@ -86,7 +86,7 @@ export const sendSubscriptionExpiryReminders = async ({
       include: { user: { select: { id: true, telegramId: true, name: true } } },
     });
   } catch (error) {
-    logger.error({ error: error.message }, '❌ មិនអាចរក Subscription ជិតផុតកំណត់បានទេ:');
+    logger.error({ error: error.message }, 'Could not query expiring subscriptions:');
     return { candidates: 0, sentCount: 0, failedCount: 0 };
   }
 
@@ -109,12 +109,12 @@ export const sendSubscriptionExpiryReminders = async ({
         .catch(() => {});
     } catch (error) {
       failedCount += 1;
-      logger.warn({ sub_user_telegramId: sub.user.telegramId, error: error.message }, '⚠️ មិនអាចផ្ញើការរំលឹកទៅ {sub_user_telegramId}:');
+      logger.warn({ sub_user_telegramId: sub.user.telegramId, error: error.message }, 'Could not send expiry reminder to {sub_user_telegramId}:');
     }
   }
 
   if (sentCount > 0 || failedCount > 0) {
-    logger.info({ sentCount, failedCount, candidateCount: candidates.length }, '🔔 ការរំលឹកផុតកំណត់បានបញ្ចប់');
+    logger.info({ sentCount, failedCount, candidateCount: candidates.length }, 'Subscription expiry reminder batch completed');
   }
 
   return { candidates: candidates.length, sentCount, failedCount };
@@ -146,7 +146,7 @@ export const startExpiryReminderCron = ({ hour = 9 } = {}) => {
       try {
         await sendSubscriptionExpiryReminders();
       } catch (error) {
-        logger.error({ error: error.message }, '❌ Expiry reminder cron failed:');
+        logger.error({ error: error.message }, 'Expiry reminder cron failed:');
       }
       scheduleNext();
     }, delay);
@@ -154,7 +154,7 @@ export const startExpiryReminderCron = ({ hour = 9 } = {}) => {
   };
 
   scheduleNext();
-  logger.info({ hour }, '🔔 Expiry reminder cron កំណត់រត់រាល់ថ្ងៃ ម៉ោង {hour}:00');
+  logger.info({ hour }, 'Expiry reminder cron scheduled daily at {hour}:00');
   return () => {
     if (timer) clearTimeout(timer);
   };

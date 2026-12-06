@@ -6,6 +6,22 @@ import { clearBannedUserCache } from '../../middlewares/bannedUser.js';
 
 const router = Router();
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const PLAN_PRIORITY = { LIFETIME: 3, MONTHLY: 2, TRIAL: 1 };
+
+const activeVipSubscriptionWhere = (now) => ({
+  status: 'ACTIVE',
+  OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+});
+
+const pickHighestPrioritySubscription = (subscriptions = []) => {
+  if (!Array.isArray(subscriptions) || subscriptions.length === 0) return null;
+  return subscriptions.reduce((best, current) => {
+    if (!best) return current;
+    return (PLAN_PRIORITY[current.planType] || 0) > (PLAN_PRIORITY[best.planType] || 0)
+      ? current
+      : best;
+  }, null);
+};
 
 // GET /api/users - ទាញយកបញ្ជីអ្នកប្រើប្រាស់ដោយគាំទ្រ Pagination, Search និង Filter (ALL, VIP, ACTIVE)
 router.get('/', async (req, res) => {
@@ -24,12 +40,9 @@ router.get('/', async (req, res) => {
     }
 
     if (filter === 'VIP') {
-      // VIP = ACTIVE ហើយ (LIFETIME ឬ expire_date នៅអនាគត) — មិនរាប់ MONTHLY ដែលផុតកំណត់
+      // VIP = ACTIVE ហើយ (LIFETIME ឬ expire_date នៅអនាគត) — មិនរាប់ MONTHLY/TRIAL ដែលផុតកំណត់
       where.subscriptions = {
-        some: {
-          status: 'ACTIVE',
-          OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
-        },
+        some: activeVipSubscriptionWhere(now),
       };
     } else if (filter === 'ACTIVE') {
       where.lastActive = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
@@ -45,9 +58,8 @@ router.get('/', async (req, res) => {
         take: limit,
         include: {
           subscriptions: {
-            where: { status: 'ACTIVE' },
+            where: activeVipSubscriptionWhere(now),
             orderBy: { createdAt: 'desc' },
-            take: 1,
             select: { planType: true, expireDate: true },
           },
         },
@@ -56,7 +68,7 @@ router.get('/', async (req, res) => {
     ]);
 
     const users = rawUsers.map((u) => {
-      const activeSub = u.subscriptions?.[0] || null;
+      const activeSub = pickHighestPrioritySubscription(u.subscriptions);
       return {
         ...u,
         vipPlan: activeSub?.planType || null,
