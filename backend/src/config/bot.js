@@ -1,3 +1,4 @@
+import https from 'node:https';
 import { Telegraf } from 'telegraf';
 import dotenv from 'dotenv';
 import { logger } from '../utils/logger.js';
@@ -20,4 +21,8 @@ if (!botToken || botToken === 'your_telegram_bot_token_here') {
 }
 
 // ក្នុង test អនុញ្ញាត Token ក្លែងក្លាយ ដើម្បីកុំឱ្យ import module បរាជ័យ
-export const bot = new Telegraf(botToken || 'DUMMY_TOKEN');
+// ប្រើ IPv4 (family: 4) ដើម្បីការពារ ETIMEDOUT លើ Docker/AWS ដែលគ្មាន IPv6 routing
+const telegramAgent = new https.Agent({ keepAlive: true, family: 4 });
+export const bot = new Telegraf(botToken || 'DUMMY_TOKEN', {
+  telegram: { agent: telegramAgent },
+});

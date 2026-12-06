@@ -1,3 +1,6 @@
+import dns from 'node:dns';
+dns.setDefaultResultOrder('ipv4first');
+
 import { bot } from './config/bot.js';
 import { prisma, connectDatabase } from './database/prisma.js';
 import { registerBotMenuCommands } from './config/commands.js';
