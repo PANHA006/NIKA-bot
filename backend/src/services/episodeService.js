@@ -1,7 +1,7 @@
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
-import { isContentProtectionEnabled } from '../utils/groupModeration.js';
+import { shouldProtectChannelContent } from '../utils/groupModeration.js';
 import { logger } from '../utils/logger.js';
 
 import {
@@ -411,7 +411,7 @@ export const postPendingEpisodesToDiscussion = async (
         reply_to_message_id: Number(target.thread.discussionMessageId),
         caption,
         parse_mode: 'HTML',
-        protect_content: isContentProtectionEnabled(),
+        protect_content: shouldProtectChannelContent(target.role),
         ...extraFreeMarkup,
       };
 

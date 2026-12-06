@@ -39,6 +39,14 @@ export const isContentProtectionEnabled = () =>
   String(process.env.PROTECT_CHANNEL_CONTENT ?? 'true').toLowerCase() !== 'false';
 
 /**
+ * កំណត់ថាតើ Channel role ណាខ្លះត្រូវការពារហាម Forward/Save (ការពារតែ VIP ប៉ុណ្ណោះ; FREE, SERVICE, STORAGE, BACKUP អនុញ្ញាតឱ្យ Admin/User Forward/Download)
+ */
+export const shouldProtectChannelContent = (role) => {
+  if (!isContentProtectionEnabled()) return false;
+  return String(role || '').trim().toUpperCase() === 'VIP';
+};
+
+/**
  * សិទ្ធិសម្រាប់ Discussion Group៖ អនុញ្ញាតឱ្យ User Comment អក្សរ តែហាម Post វីដេអូ/រូបភាព/File
  */
 export const COMMENT_ONLY_PERMISSIONS = {

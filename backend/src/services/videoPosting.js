@@ -8,7 +8,10 @@ import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { logger } from '../utils/logger.js';
-import { isContentProtectionEnabled } from '../utils/groupModeration.js';
+import {
+  isContentProtectionEnabled,
+  shouldProtectChannelContent,
+} from '../utils/groupModeration.js';
 import {
   getActiveBackupChannelId,
   getActiveChannelId,
@@ -75,7 +78,16 @@ export const buildFreeChannelActionKeyboard = async (telegram = bot.telegram) =>
  * Post Video Title, Thumbnail និង Description ទៅ Channel ឬ Chat (គាំទ្រ Document និង Photo)
  */
 export const postVideoToFreeChannel = async (
-  { videoTitle, videoThumbnail, description, status = 'ONGOING', sendAs = 'DOCUMENT', replyMarkup = null, captionSuffix = '' },
+  {
+    videoTitle,
+    videoThumbnail,
+    description,
+    status = 'ONGOING',
+    sendAs = 'DOCUMENT',
+    replyMarkup = null,
+    captionSuffix = '',
+    protectContent = isContentProtectionEnabled(),
+  },
   telegram = bot.telegram,
   channelId = getActiveFreeChannelId()
 ) => {
@@ -88,7 +100,6 @@ export const postVideoToFreeChannel = async (
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
   const extraMarkup = replyMarkup && typeof replyMarkup === 'object' ? replyMarkup : {};
-  const protectContent = isContentProtectionEnabled();
 
   try {
     if (normalizedSendAs === 'DOCUMENT') {
@@ -236,7 +247,15 @@ export const postVideoToTargets = async (
 
     for (const target of targetList) {
       const res = await postVideoToFreeChannel(
-        { videoTitle, videoThumbnail, description, status, sendAs, captionSuffix: sharedCaptionSuffix },
+        {
+          videoTitle,
+          videoThumbnail,
+          description,
+          status,
+          sendAs,
+          captionSuffix: sharedCaptionSuffix,
+          protectContent: shouldProtectChannelContent(target.role),
+        },
         telegram,
         target.channelId
       );
@@ -516,6 +535,7 @@ export const repostMissingVideosToChannel = async (
               status: video.status || 'ONGOING',
               sendAs: video.sendAs || 'DOCUMENT',
               captionSuffix: sharedCaptionSuffix,
+              protectContent: shouldProtectChannelContent(cleanRole),
             },
             telegram,
             cleanChannelId
@@ -723,6 +743,7 @@ export const repostVideoToMissingChannels = async (
               status: video.status || 'ONGOING',
               sendAs: video.sendAs || 'DOCUMENT',
               captionSuffix: sharedCaptionSuffix,
+              protectContent: shouldProtectChannelContent(ch.role),
             },
             telegram,
             ch.channelId
