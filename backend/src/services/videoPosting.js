@@ -48,11 +48,17 @@ const resolveFreeActionUrls = async (telegram = bot.telegram) => {
 /**
  * បង្កើត Text Link HTML សម្រាប់ Caption ក្នុង Channel FREE (រក្សាប៊ូតុង Leave a comment ឱ្យបង្ហាញ)
  */
-export const buildFreeChannelCaptionLinks = async (telegram = bot.telegram) => {
+export const buildFreeChannelCaptionLinks = async (
+  telegram = bot.telegram,
+  { includeCommentHint = true } = {}
+) => {
   try {
     const { botUrl, serviceUrl } = await resolveFreeActionUrls(telegram);
     const receiptPart = serviceUrl ? `  |  <a href="${escapeHtml(serviceUrl)}">🧾 មើលវិក្កយបត្រ</a>` : '';
-    return `\n\n👉 <a href="${escapeHtml(botUrl)}">🤖 បើក Bot / ទិញ VIP</a>${receiptPart}`;
+    const commentHint = includeCommentHint
+      ? `\n\n👇 <b>សូមចុចមើលភាគវីដេអូនៅក្នុង Comment ខាងក្រោម 💬</b>`
+      : '\n';
+    return `${commentHint}\n👉 <a href="${escapeHtml(botUrl)}">🤖 បើក Bot / ទិញ VIP</a>${receiptPart}`;
   } catch {
     return '';
   }
@@ -289,7 +295,7 @@ export const postVideoToTargets = async (
       botUsers = [];
     }
 
-    const botCaptionSuffix = await buildFreeChannelCaptionLinks(telegram);
+    const botCaptionSuffix = await buildFreeChannelCaptionLinks(telegram, { includeCommentHint: false });
 
     for (const user of botUsers) {
       if (!user.telegramId) continue;
