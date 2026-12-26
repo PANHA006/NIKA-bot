@@ -17,14 +17,16 @@ export default function ChannelsPage({
   onSyncChannelVideos,
   onDeleteChannel,
   onOpenRecovery,
+  onUnauthorized,
 }) {
   const [syncJobs, setSyncJobs] = useState([]);
 
   useEffect(() => {
     let active = true;
     const fetchSyncStatus = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const res = await apiFetch('/api/channels/sync-status');
+        const res = await apiFetch('/api/channels/sync-status', {}, { onUnauthorized });
         const data = await parseSafeJson(res);
         if (active && res.ok && data?.success) {
           setSyncJobs(Array.isArray(data.data) ? data.data : []);
@@ -39,7 +41,7 @@ export default function ChannelsPage({
       active = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [onUnauthorized]);
 
   const activeSyncJobs = syncJobs.filter(
     (j) => j.status === 'RUNNING' || (j.totalVideos > 0 && Date.now() - new Date(j.updatedAt).getTime() < 30000)

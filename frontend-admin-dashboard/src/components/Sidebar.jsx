@@ -32,6 +32,10 @@ export default function Sidebar({
       title: 'Video Management',
       items: [{ id: 'videos', icon: '🎬', label: `Videos (${thumbnailsCount})` }],
     },
+    {
+      title: 'System Management',
+      items: [{ id: 'logs', icon: '📜', label: 'Logs' }],
+    },
   ];
 
   return (

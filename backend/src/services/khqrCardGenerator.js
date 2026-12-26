@@ -26,6 +26,14 @@ const CACHED_FONT_FILE = CANDIDATE_FONT_PATHS.find((p) => {
  * @param {object} params - { qrBase64, merchantName, amount, billNumber }
  * @returns {Buffer} PNG Image Buffer
  */
+const escapeXml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+
 export const generateKhqrCardBuffer = ({
   qrBase64,
   merchantName = 'LuyRiel Merchant',
@@ -34,12 +42,16 @@ export const generateKhqrCardBuffer = ({
 }) => {
   const width = 520;
   const height = 780;
+  if (!qrBase64 || typeof qrBase64 !== 'string') return null;
   const formattedAmount = Number(amount).toFixed(2);
+  const safeMerchantName = escapeXml(merchantName);
+  const safeBillNumber = escapeXml(billNumber);
 
   // ប្រសិនបើ qrBase64 មិនទាន់មាន data URI prefix
-  const imageHref = qrBase64.startsWith('data:')
+  const rawImageHref = qrBase64.startsWith('data:')
     ? qrBase64
     : `data:image/png;base64,${qrBase64}`;
+  const imageHref = escapeXml(rawImageHref);
 
   const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -77,7 +89,7 @@ export const generateKhqrCardBuffer = ({
 
   <!-- Merchant Name -->
   <text x="50" y="172" font-family="Arial, sans-serif" font-size="20" font-weight="600" fill="#374151">
-    ${merchantName}
+    ${safeMerchantName}
   </text>
 
   <!-- Amount -->
@@ -101,7 +113,7 @@ export const generateKhqrCardBuffer = ({
 
   <!-- Reference / Bill Number at Bottom -->
   <text x="260" y="705" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#9CA3AF" letter-spacing="0.5">
-    Ref: ${billNumber}
+    Ref: ${safeBillNumber}
   </text>
 </svg>
 `;

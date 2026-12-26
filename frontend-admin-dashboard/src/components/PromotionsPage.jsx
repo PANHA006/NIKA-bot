@@ -47,6 +47,7 @@ export default function PromotionsPage({ onUnauthorized }) {
   const [basePrices, setBasePrices] = useState({ MONTHLY: 4, LIFETIME: 15 });
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState(null);
+  const [modalNotice, setModalNotice] = useState(null);
   const [modal, setModal] = useState({ open: false, mode: 'add', item: null });
   const [form, setForm] = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
@@ -60,10 +61,10 @@ export default function PromotionsPage({ onUnauthorized }) {
         setPromotions(data.data || []);
         if (data.basePrices) setBasePrices(data.basePrices);
       } else {
-        setNotice({ type: 'error', text: formatApiError(res, data) });
+        setModalNotice({ type: 'error', text: formatApiError(res, data) });
       }
     } catch (err) {
-      setNotice({ type: 'error', text: err.message });
+      setModalNotice({ type: 'error', text: err.message });
     } finally {
       setLoading(false);
     }
@@ -75,7 +76,7 @@ export default function PromotionsPage({ onUnauthorized }) {
 
   const openAddModal = () => {
     setForm(EMPTY_FORM);
-    setNotice(null);
+    setModalNotice(null);
     setModal({ open: true, mode: 'add', item: null });
   };
 
@@ -90,14 +91,14 @@ export default function PromotionsPage({ onUnauthorized }) {
       endAt: toDatetimeLocal(item.endAt),
       isActive: Boolean(item.isActive),
     });
-    setNotice(null);
+    setModalNotice(null);
     setModal({ open: true, mode: 'edit', item });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSubmitting(true);
-    setNotice(null);
+    setModalNotice(null);
     try {
       const payload = {
         name: form.name.trim(),
@@ -132,10 +133,10 @@ export default function PromotionsPage({ onUnauthorized }) {
         });
         await loadPromotions();
       } else {
-        setNotice({ type: 'error', text: formatApiError(res, data) });
+        setModalNotice({ type: 'error', text: formatApiError(res, data) });
       }
     } catch (err) {
-      setNotice({ type: 'error', text: err.message });
+      setModalNotice({ type: 'error', text: err.message });
     } finally {
       setSubmitting(false);
     }
@@ -409,11 +410,29 @@ export default function PromotionsPage({ onUnauthorized }) {
                 type="button"
                 onClick={() => setModal({ open: false, mode: 'add', item: null })}
                 aria-label="Close modal"
-                style={{ background: 'transparent', border: 'none', fontSize: '18px', cursor: 'pointer', color: 'var(--text-secondary)' }}
+                style={{ border: 'none', background: 'transparent', fontSize: '18px', cursor: 'pointer', color: '#64748b' }}
               >
                 ✕
               </button>
             </div>
+
+            {modalNotice && (
+              <div
+                role="alert"
+                style={{
+                  marginBottom: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: modalNotice.type === 'error' ? '#fef2f2' : '#f0fdf4',
+                  border: `1px solid ${modalNotice.type === 'error' ? '#fca5a5' : '#86efac'}`,
+                  color: modalNotice.type === 'error' ? '#b91c1c' : '#15803d',
+                  fontSize: '13px',
+                  fontWeight: 500,
+                }}
+              >
+                {modalNotice.text}
+              </div>
+            )}
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>

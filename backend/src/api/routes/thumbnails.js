@@ -2,7 +2,9 @@ import { Router } from 'express';
 import { prisma } from '../../database/prisma.js';
 import { createVideoThumbnail } from '../../services/videoThumbnailService.js';
 import {
+  collectEpisodeCommentPosts,
   computeVideoChannelCoverage,
+  deleteTelegramEpisodeComments,
   deleteTelegramVideoPosts,
   getActiveVideoTargetChannels,
   postVideoToTargets,
@@ -106,7 +108,7 @@ router.get('/storage-media', async (req, res) => {
 // POST /api/thumbnails - បង្កើត Thumbnail ថ្មី
 router.post('/', async (req, res) => {
   try {
-    const { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', status = 'ONGOING' } = req.body;
+    const { videoTitle, videoThumbnail, description, sendAs = 'DOCUMENT', status = 'ONGOING' } = req.body || {};
     if (!videoTitle || !videoThumbnail) {
       return res.status(400).json({
         success: false,
@@ -187,6 +189,11 @@ router.put('/:id', async (req, res) => {
     const episodes = Array.isArray(req.body?.episodes)
       ? await syncEpisodesForVideo(id, req.body.episodes)
       : undefined;
+    const episodeCount = episodes
+      ? episodes.length
+      : typeof prisma.videoEpisode?.count === 'function'
+        ? await prisma.videoEpisode.count({ where: { videoId: id } }).catch(() => null)
+        : null;
 
     const mediaChanged = cleanUrl !== existing.videoThumbnail;
     const existingSentPosts = Array.isArray(existing.sentPosts) ? existing.sentPosts : [];
@@ -198,6 +205,7 @@ router.put('/:id', async (req, res) => {
         videoThumbnail: cleanUrl,
         description: cleanDesc,
         status: cleanStatus,
+        episodeCount,
         mediaChanged,
       });
       telegramSync = { queued: true, total: existingSentPosts.length };
@@ -208,6 +216,7 @@ router.put('/:id', async (req, res) => {
         videoThumbnail: cleanUrl,
         description: cleanDesc,
         status: cleanStatus,
+        episodeCount,
         mediaChanged,
       });
     }
@@ -258,11 +267,40 @@ router.delete('/:id/episodes/:epId', async (req, res) => {
     if (!Number.isFinite(id) || !Number.isFinite(epId)) {
       return res.status(400).json({ success: false, error: 'Invalid ID' });
     }
+    const existingEp =
+      typeof prisma.videoEpisode?.findFirst === 'function'
+        ? await prisma.videoEpisode.findFirst({ where: { id: epId, videoId: id } })
+        : null;
+    const telegramSync = existingEp ? await deleteTelegramEpisodeComments([existingEp]) : { deletedCount: 0, failedCount: 0 };
     await prisma.videoEpisode.deleteMany({
       where: { id: epId, videoId: id },
     });
+    if (
+      typeof prisma.videoThumbnail?.findUnique === 'function' &&
+      typeof prisma.videoEpisode?.count === 'function'
+    ) {
+      Promise.all([
+        prisma.videoThumbnail.findUnique({ where: { id } }),
+        prisma.videoEpisode.count({ where: { videoId: id } }),
+      ])
+        .then(([vid, epCount]) => {
+          const posts = Array.isArray(vid?.sentPosts) ? vid.sentPosts : [];
+          if (vid && posts.length > 0) {
+            return updateTelegramVideoPosts({
+              sentPosts: posts,
+              videoTitle: vid.videoTitle,
+              videoThumbnail: vid.videoThumbnail,
+              description: vid.description,
+              status: vid.status,
+              episodeCount: epCount,
+            });
+          }
+          return null;
+        })
+        .catch(() => {});
+    }
     syncBotDescription(bot).catch(() => {});
-    return res.json({ success: true });
+    return res.json({ success: true, telegramSync });
   } catch (error) {
     return sendServerError(req, res, error);
   }
@@ -275,18 +313,23 @@ router.delete('/:id', async (req, res) => {
     if (!Number.isFinite(id)) {
       return res.status(400).json({ success: false, error: 'Invalid thumbnail ID' });
     }
-    const existing = await prisma.videoThumbnail.findUnique({ where: { id } });
+    const existing = await prisma.videoThumbnail.findUnique({
+      where: { id },
+      include: { episodes: true },
+    });
     if (!existing) {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ Thumbnail នេះទេ' });
     }
 
     const existingSentPosts = Array.isArray(existing.sentPosts) ? existing.sentPosts : [];
+    const episodeCommentPosts = collectEpisodeCommentPosts(existing.episodes);
+    const allPostsToDelete = [...episodeCommentPosts, ...existingSentPosts];
     let telegramSync;
-    if (existingSentPosts.length > 50 && jobQueue.isReady()) {
-      await jobQueue.enqueueVideoDelete({ sentPosts: existingSentPosts });
-      telegramSync = { queued: true, total: existingSentPosts.length };
+    if (allPostsToDelete.length > 50 && jobQueue.isReady()) {
+      await jobQueue.enqueueVideoDelete({ sentPosts: allPostsToDelete });
+      telegramSync = { queued: true, total: allPostsToDelete.length };
     } else {
-      telegramSync = await deleteTelegramVideoPosts(existingSentPosts);
+      telegramSync = await deleteTelegramVideoPosts(allPostsToDelete);
     }
     await prisma.videoThumbnail.delete({ where: { id } });
     syncBotDescription(bot).catch(() => {});

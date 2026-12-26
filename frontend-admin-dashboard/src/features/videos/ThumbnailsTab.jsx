@@ -32,11 +32,18 @@ export default function ThumbnailsTab({
   const [busyVideoId, setBusyVideoId] = useState(null);
   const [confirmModal, setConfirmModal] = useState(null); // { type: 'restore' | 'delete', video }
   const [notice, setNotice] = useState(null);
+  const [modalNotice, setModalNotice] = useState(null);
   const [imageMode, setImageMode] = useState('url');
+
+  const liveModalVideo =
+    isEdit && modalState.video
+      ? thumbnails.find((t) => t.id === modalState.video.id) || modalState.video
+      : modalState.video;
+  const liveModalState = { ...modalState, video: liveModalVideo };
 
   useEffect(() => {
     if (!modalState.open) return;
-    setNotice(null);
+    setModalNotice(null);
 
     if (isEdit && modalState.video) {
       const existingThumb = modalState.video.videoThumbnail || '';
@@ -72,9 +79,12 @@ export default function ThumbnailsTab({
       );
       if (res.ok) {
         onCreated();
+      } else {
+        const data = await parseSafeJson(res);
+        setModalNotice({ type: 'error', text: formatApiError(res, data) });
       }
     } catch {
-      setNotice({ type: 'error', text: 'មិនអាចលុប EP បានទេ' });
+      setModalNotice({ type: 'error', text: 'មិនអាចលុប EP បានទេ' });
     }
   };
 
@@ -150,13 +160,13 @@ export default function ThumbnailsTab({
     e.preventDefault();
     const validation = validateThumbnailInput(form);
     if (!validation.valid) {
-      setNotice({ type: 'error', text: validation.error });
+      setModalNotice({ type: 'error', text: validation.error });
       return;
     }
 
     try {
       setSubmitting(true);
-      setNotice(null);
+      setModalNotice(null);
       const payload = buildThumbnailPayload(form);
       const url = isEdit ? `/api/thumbnails/${modalState.video.id}` : '/api/thumbnails';
       const method = isEdit ? 'PUT' : 'POST';
@@ -185,10 +195,10 @@ export default function ThumbnailsTab({
         onCreated();
         onCloseModal();
       } else {
-        setNotice({ type: 'error', text: formatApiError(res, data) });
+        setModalNotice({ type: 'error', text: formatApiError(res, data) });
       }
     } catch (err) {
-      setNotice({ type: 'error', text: err.message });
+      setModalNotice({ type: 'error', text: err.message });
     } finally {
       setSubmitting(false);
     }
@@ -291,7 +301,7 @@ export default function ThumbnailsTab({
       />
 
       <VideoForm
-        modalState={modalState}
+        modalState={liveModalState}
         isEdit={isEdit}
         form={form}
         setForm={setForm}
@@ -300,9 +310,12 @@ export default function ThumbnailsTab({
         onFileChange={handleFileChange}
         onDeleteEpisode={handleDeleteEpisode}
         onSubmit={handleSubmit}
-        onClose={onCloseModal}
+        onClose={() => {
+          setModalNotice(null);
+          onCloseModal();
+        }}
         submitting={submitting}
-        notice={notice}
+        notice={modalNotice}
       />
 
       {/* Confirmation Modal (Restore/Sync & Delete) */}

@@ -54,8 +54,9 @@ export const startJobQueue = async ({
   }
 
   state.starting = (async () => {
+    let boss = null;
     try {
-      const boss = bossFactory({ connectionString, schema: 'pgboss' });
+      boss = bossFactory({ connectionString, schema: 'pgboss' });
       boss.on('error', (error) => logger.error({ error: error.message }, 'pg-boss error:'));
 
       await boss.start();
@@ -71,6 +72,9 @@ export const startJobQueue = async ({
       return boss;
     } catch (error) {
       logger.error({ error: error.message }, 'Failed to start job queue:');
+      if (boss) {
+        await boss.stop({ graceful: false }).catch(() => {});
+      }
       state.boss = null;
       state.ready = false;
       return null;
@@ -157,6 +161,9 @@ export const jobQueue = {
 };
 
 export const stopJobQueue = async () => {
+  if (state.starting) {
+    await state.starting.catch(() => {});
+  }
   if (!state.boss) return;
   try {
     await state.boss.stop({ graceful: true, wait: true });

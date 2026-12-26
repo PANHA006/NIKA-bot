@@ -37,6 +37,7 @@ export const getVideoThumbnailById = async (id) => {
   try {
     return await prisma.videoThumbnail.findUnique({
       where: { id: Number(id) },
+      include: { _count: { select: { episodes: true } } },
     });
   } catch (error) {
     logger.error({ id, error: error.message }, 'Error fetching video thumbnail ID {id}:');

@@ -27,13 +27,25 @@ router.get('/', async (req, res) => {
           },
         },
       }),
-      prisma.subscription.count({
-        where: {
-          status: 'ACTIVE',
-          // MONTHLY ដែលផុតកំណត់ហើយ មិនត្រូវរាប់ជា VIP ទេ
-          OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
-        },
-      }),
+      typeof prisma.subscription?.findMany === 'function'
+        ? prisma.subscription
+            .findMany({
+              where: {
+                status: 'ACTIVE',
+                // MONTHLY ដែលផុតកំណត់ហើយ មិនត្រូវរាប់ជា VIP ទេ
+                OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+              },
+              select: { userId: true },
+              distinct: ['userId'],
+            })
+            .then((rows) => rows.length)
+        : prisma.subscription.count({
+            where: {
+              status: 'ACTIVE',
+              // MONTHLY ដែលផុតកំណត់ហើយ មិនត្រូវរាប់ជា VIP ទេ
+              OR: [{ planType: 'LIFETIME' }, { expireDate: { gt: now } }],
+            },
+          }),
       prisma.user.count({
         where: { isBanned: true },
       }),

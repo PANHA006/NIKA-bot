@@ -82,7 +82,20 @@ export const createBackupRouter = ({
 
       res.setHeader('Content-Type', 'application/gzip');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      return createReadStream(filePath).pipe(res);
+      const stream = createReadStream(filePath);
+      stream.on('error', (streamErr) => {
+        if (!res.headersSent) {
+          sendServerError(req, res, streamErr);
+        } else {
+          res.destroy(streamErr);
+        }
+      });
+      res.on('close', () => {
+        if (!stream.destroyed) {
+          stream.destroy();
+        }
+      });
+      return stream.pipe(res);
     } catch (error) {
       return sendServerError(req, res, error);
     }

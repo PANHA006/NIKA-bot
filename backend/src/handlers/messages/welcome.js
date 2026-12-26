@@ -15,6 +15,10 @@ export const textMessageHandler = async (
   ctx,
   { checkSub = checkUserActiveSubscription } = {}
 ) => {
+  if (ctx.chat?.type && ctx.chat.type !== 'private') {
+    return;
+  }
+
   const text = ctx.message?.text?.toLowerCase() || '';
   const firstName = escapeHtml(ctx.from?.first_name || 'អ្នកទាំងអស់គ្នា');
 

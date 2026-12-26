@@ -2,6 +2,7 @@ import { Markup } from 'telegraf';
 import { buildFreeTrialButton, contactAdminHandler } from './support.js';
 import { prisma } from '../../database/prisma.js';
 import { findOrCreateUser } from '../../services/userService.js';
+import { USER_STATES } from '../../domain/user/userStateMachine.js';
 import {
   cancelPendingPaymentOrder,
   createPaymentInvoice,
@@ -315,7 +316,7 @@ export const createSelectPlanHandler = ({
 
       saveUserState({
         userId: user.id,
-        currentState: 'AWAITING_PAYMENT',
+        currentState: USER_STATES.AWAITING_PAYMENT,
         lastAction: callbackData || `pay_plan:${planType}`,
         pendingOrderId: invoiceResult.orderId,
       });
@@ -339,6 +340,10 @@ export const createSelectPlanHandler = ({
           billNumber: invoiceResult.orderId,
         });
 
+        if (!cardBuffer) {
+          throw new Error('Missing QR image buffer');
+        }
+
         await ctx.replyWithPhoto({ source: cardBuffer }, {
           caption,
           parse_mode: 'HTML',
@@ -346,13 +351,15 @@ export const createSelectPlanHandler = ({
         });
       } catch (err) {
         logger.error({ err }, 'Error replying with QR Card photo:');
-        await ctx.reply(
-          caption + `\n\n[🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន](${invoiceResult.qrImage})`,
-          {
-            parse_mode: 'HTML',
-            ...keyboard,
-          }
-        );
+        const hasHttpUrl =
+          typeof invoiceResult.qrImage === 'string' && /^https?:\/\//i.test(invoiceResult.qrImage);
+        const fallbackSuffix = hasHttpUrl
+          ? `\n\n<a href="${escapeHtml(invoiceResult.qrImage)}">🔗 ចុចទីនេះដើម្បីបើក QR Code ស្កេន</a>`
+          : '\n\n⚠️ <i>មិនអាចបង្ហាញរូបភាព QR Code បានទេ សូមសាកល្បងម្ដងទៀត ឬទាក់ទង Admin។</i>';
+        await ctx.reply(caption + fallbackSuffix, {
+          parse_mode: 'HTML',
+          ...keyboard,
+        });
       }
     } finally {
       if (userKey) {
@@ -395,7 +402,7 @@ export const createVerifyPaymentHandler = ({
       if (activateResult.success) {
         const user = await findUserById(activateResult.payment.userId);
         if (user) {
-          clearUserState(user.id, 'VIP_ACTIVE');
+          clearUserState(user.id, USER_STATES.VIP_ACTIVE);
 
           // ♻️ ការទូទាត់នេះត្រូវបានផ្ទៀងផ្ទាត់រួចហើយ — មិនបន្ថែមថ្ងៃ និងមិនផ្ញើវិក្កយបត្រម្ដងទៀត
           if (activateResult.alreadyProcessed) {
@@ -425,6 +432,11 @@ export const createVerifyPaymentHandler = ({
             inviteLink: inviteResult?.inviteLink,
           }).catch(() => {});
         }
+      } else {
+        await ctx.reply(
+          `⚠️ ការទូទាត់ត្រូវបានរកឃើញ ប៉ុន្តែមិនអាចបើកសិទ្ធិ VIP ដោយស្វ័យប្រវត្តិបានទេ (${escapeHtml(activateResult.error || 'សូមទាក់ទង Admin')})។\nលេខវិក្កយបត្រ៖ <code>${escapeHtml(orderId)}</code>`,
+          { parse_mode: 'HTML' }
+        );
       }
     } else {
       await ctx.reply(

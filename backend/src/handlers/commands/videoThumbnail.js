@@ -40,9 +40,14 @@ export const buildVideoListView = ({ items = [], total = 0, page = 1, totalPages
     `👉 <i>សូមចុចលើចំណងជើងវីដេអូខាងក្រោមដើម្បីមើលរូបភាព និងព័ត៌មានលម្អិត៖</i>`;
 
   const rows = items.map((item) => {
-    const icon = String(item.status || 'ONGOING').toUpperCase() === 'COMPLETE' ? '✅' : '⏳';
+    const isComplete = String(item.status || 'ONGOING').toUpperCase() === 'COMPLETE';
+    const icon = isComplete ? '✅' : '⏳';
+    const statusLabel = isComplete ? 'មានដល់ចប់' : 'នៅមានភាគបន្ត';
     return [
-      Markup.button.callback(`${icon} ${truncateLabel(item.videoTitle)}`, `vid_view:${item.id}:${page}`),
+      Markup.button.callback(
+        `${icon} ${truncateLabel(item.videoTitle, 30)} (${statusLabel})`,
+        `vid_view:${item.id}:${page}`
+      ),
     ];
   });
 
@@ -143,14 +148,22 @@ export const videoViewHandler = async (
 
   const actionRows = [];
   if (subStatus.hasAccess) {
-    const inviteRes = await createInviteLink({
-      telegramId,
-      name: ctx.from?.first_name || 'VIP Member',
-      expireHours: 24,
-    });
-    actionRows.push([Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteRes.inviteLink)]);
+    const [inviteRes, freeLinks] = await Promise.all([
+      createInviteLink({
+        telegramId,
+        name: ctx.from?.first_name || 'VIP Member',
+        expireHours: 24,
+      }),
+      getFreeLinks().catch(() => ({})),
+    ]);
+    if (inviteRes?.inviteLink) {
+      actionRows.push([Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteRes.inviteLink)]);
+    }
+    if (freeLinks?.freeUrl) {
+      actionRows.push([Markup.button.url('🎬 ចូល Free Channel', freeLinks.freeUrl)]);
+    }
   } else {
-    const freeLinks = await getFreeLinks();
+    const freeLinks = await getFreeLinks().catch(() => ({}));
     const freeRow = [
       Markup.button.callback(
         `💳 ទិញកញ្ចប់ VIP (${formatUsdShort(BASE_PRICES.MONTHLY)} / ${formatUsdShort(BASE_PRICES.LIFETIME)})`,
@@ -165,7 +178,10 @@ export const videoViewHandler = async (
   actionRows.push([Markup.button.callback('⬅️ ត្រឡប់ទៅបញ្ជីវីដេអូ', `vid_back:${page}`)]);
 
   const keyboard = Markup.inlineKeyboard(actionRows);
-  const baseCaption = buildVideoCaption(video.videoTitle, video.description, video.status);
+  const episodeCount = video._count?.episodes ?? (Array.isArray(video.episodes) ? video.episodes.length : 0);
+  const baseCaption = buildVideoCaption(video.videoTitle, video.description, video.status, {
+    episodeCount,
+  });
   const caption = appendFreeAdFooter(baseCaption, { isVip: Boolean(subStatus.hasAccess) });
   const { mediaInput } = parseMediaInput(video.videoThumbnail);
   const sendAsPhoto = String(video.sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO';

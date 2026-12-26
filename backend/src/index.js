@@ -206,7 +206,6 @@ bot.catch((err, ctx) => {
 // ៧. ចាប់ផ្ដើមដំណើរការ Bot និង REST API Server
 const launchBot = async () => {
   try {
-    logger.info('Checking database connection...');
     await connectDatabase();
     await loadSupportSettingsFromDb();
     await seedDefaultChannelsIfEmpty();
@@ -279,13 +278,15 @@ const launchBot = async () => {
 
     // 🔔 រំលឹក User ដែលកញ្ចប់ MONTHLY នឹងផុតកំណត់ (រៀងរាល់ថ្ងៃ ម៉ោង ៩:០០)
     if (String(process.env.SUBSCRIPTION_REMINDER_ENABLED ?? 'true').toLowerCase() !== 'false') {
-      startExpiryReminderCron({ hour: Number(process.env.SUBSCRIPTION_REMINDER_HOUR) || 9 });
+      const rawHour = process.env.SUBSCRIPTION_REMINDER_HOUR;
+      const parsedHour = Number(rawHour);
+      const reminderHour =
+        rawHour !== undefined && rawHour !== '' && Number.isFinite(parsedHour) ? parsedHour : 9;
+      startExpiryReminderCron({ hour: reminderHour });
     }
 
-    logger.info('Registering Telegram commands menu...');
     await registerBotMenuCommands(bot);
 
-    logger.info('Starting Telegram bot...');
     // ⚠️ Telegraf 4៖ `launch()` ជា long-polling loop ដែលមិន resolve
     // ដូច្នេះមិនត្រូវ `await` ទេ (បើ await នោះ log ជោគជ័យខាងក្រោមនឹងមិនដែលពុះឡើយ)។
     // getMe មុន ដើម្បីធានាថា Token ត្រឹមត្រូវ និងបំពេញ botInfo សម្រាប់ /api/health។

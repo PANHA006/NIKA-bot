@@ -102,9 +102,11 @@ export const buildVipChannelWelcomeCard = ({
     `⏳ <b>សុពលភាព:</b> រយៈពេល ២៤ ម៉ោង\n` +
     `⚡ <b>Channel Protection:</b> នាំចូល Channel ថ្មីដោយស្វ័យប្រវត្តិ` +
     `</blockquote>\n\n` +
-    `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`;
+    (inviteLink
+      ? `👉 <b>សូមចុចប៊ូតុងខាងក្រោមដើម្បីចូលរួមឥឡូវនេះ៖</b>`
+      : `⚠️ <i>មិនទាន់អាចបង្កើត Link ចូល VIP Channel បានទេ — សូមទាក់ទង Admin។</i>`);
 
-  const rows = [[Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteLink)]];
+  const rows = inviteLink ? [[Markup.button.url('🚀 ចូលរួម VIP Channel ឥឡូវនេះ', inviteLink)]] : [];
   const freeRow = getFreeChannelButtonsRow(freeLinks);
   if (freeRow.length > 0) rows.push(freeRow);
   rows.push(ADMIN_BUTTON_ROW);

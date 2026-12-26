@@ -11,14 +11,26 @@ export const normalizeVideoStatus = (status) => {
     : VIDEO_STATUSES.ONGOING;
 };
 
-export const buildVideoCaption = (videoTitle, description, status = VIDEO_STATUSES.ONGOING) => {
+export const buildVideoCaption = (
+  videoTitle,
+  description,
+  status = VIDEO_STATUSES.ONGOING,
+  { episodeCount } = {}
+) => {
   const safeTitle = escapeHtml(videoTitle);
+  const hasEpisodeCount =
+    episodeCount !== null && episodeCount !== undefined && episodeCount !== '';
+  const countNum = Number(episodeCount);
+  const episodeLine =
+    hasEpisodeCount && Number.isFinite(countNum) && countNum >= 0
+      ? `\n🎞️ <b>រឿងមាន:</b> ${countNum} ភាគ`
+      : '';
   const statusLine =
     normalizeVideoStatus(status) === VIDEO_STATUSES.COMPLETE
-      ? '\n✅ <b>ស្ថានភាព:</b> ចប់សព្វគ្រប់ (Complete)'
-      : '\n⏳ <b>ស្ថានភាព:</b> កំពុងបន្ត (Ongoing)';
+      ? '\n✅ <b>ស្ថានភាព:</b> មានដល់ចប់ (Complete)'
+      : '\n⏳ <b>ស្ថានភាព:</b> នៅមានភាគបន្ត (Ongoing)';
   const safeDesc = description ? `\n\n${escapeHtml(description)}` : '';
-  return `🎬 <b>${safeTitle}</b>${statusLine}${safeDesc}`;
+  return `🎬 <b>${safeTitle}</b>${episodeLine}${statusLine}${safeDesc}`;
 };
 
 export const parseMediaInput = (videoThumbnail) => {

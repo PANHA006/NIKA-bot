@@ -6,11 +6,13 @@ import {
   getChannelDiscussionId,
   getChannelSyncProgress,
   isChatLookupFailing,
+  loadActiveChannelsFromDb,
   markChatLookupFailure,
   recoverChannelByRole,
   repostMissingVideosToChannel,
   setChannelDiscussionId,
 } from '../../services/channelService.js';
+import { getPublicInviteLinkCache } from '../../services/channelState.js';
 import { jobQueue } from '../../services/jobQueue.js';
 import { purgeNonVipMembersFromVipChats } from '../../services/paymentService.js';
 import { createRecoverChannelUseCase } from '../../application/use-cases/recoverChannel.js';
@@ -165,6 +167,8 @@ router.post('/', async (req, res) => {
     });
     if (cleanDiscussionId) {
       setChannelDiscussionId(cleanChannelId, cleanDiscussionId);
+    getPublicInviteLinkCache().clear();
+    await loadActiveChannelsFromDb().catch(() => {});
     }
 
     return res.status(201).json({
@@ -206,6 +210,12 @@ router.put('/:id', async (req, res) => {
     if (!cleanName || !cleanChannelId) {
       return res.status(400).json({ success: false, error: 'ឈ្មោះ Channel និង Channel ID មិនអាចទទេបានទេ' });
     }
+    if (role !== undefined && !VALID_ROLES.has(cleanRole)) {
+      return res.status(400).json({ success: false, error: `Role មិនត្រឹមត្រូវ (${cleanRole})` });
+    }
+    if (status !== undefined && !VALID_STATUSES.has(cleanStatus)) {
+      return res.status(400).json({ success: false, error: `Status មិនត្រឹមត្រូវ (${cleanStatus})` });
+    }
 
     const updated = await prisma.channel.update({
       where: { id },
@@ -220,6 +230,11 @@ router.put('/:id', async (req, res) => {
       },
     });
     setChannelDiscussionId(cleanChannelId, cleanDiscussionId);
+    if (cleanChannelId !== existing.channelId) {
+      setChannelDiscussionId(existing.channelId, null);
+    }
+    getPublicInviteLinkCache().clear();
+    await loadActiveChannelsFromDb().catch(() => {});
 
     return res.json({
       success: true,
@@ -248,6 +263,9 @@ router.delete('/:id', async (req, res) => {
     }
 
     await prisma.channel.delete({ where: { id } });
+    setChannelDiscussionId(existing.channelId, null);
+    getPublicInviteLinkCache().clear();
+    await loadActiveChannelsFromDb().catch(() => {});
     return res.json({ success: true, message: 'បានលុប Channel ជោគជ័យ' });
   } catch (error) {
     return sendServerError(req, res, error);
@@ -258,6 +276,9 @@ router.delete('/:id', async (req, res) => {
 router.post('/:id/check', async (req, res) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid channel ID' });
+    }
     const channel = await prisma.channel.findUnique({ where: { id } });
     if (!channel) {
       return res.status(404).json({ success: false, error: 'រកមិនឃើញ Channel នេះទេ' });
@@ -381,13 +402,17 @@ router.post('/:id/sync-videos', async (req, res) => {
 router.post('/recover', async (req, res) => {
   try {
     const { targetRole = 'VIP', new_channel_id, newChannelId, repostVideos = true } = req.body || {};
+    const normalizedRole = String(targetRole || 'VIP').trim().toUpperCase();
+    if (!VALID_ROLES.has(normalizedRole)) {
+      return res.status(400).json({ success: false, error: `Role មិនត្រឹមត្រូវ (${normalizedRole})` });
+    }
     const targetId = newChannelId || new_channel_id;
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'newChannelId is required' });
     }
 
     const { result, videoSyncQueued } = await recoverChannelUseCase({
-      targetRole,
+      targetRole: normalizedRole,
       newChannelId: targetId,
       repostVideos,
     });
@@ -396,7 +421,9 @@ router.post('/recover', async (req, res) => {
       success: true,
       message:
         result.role === 'VIP'
-          ? `បានស្ដារ VIP Channel ថ្មី និងផ្ញើ Invite ទៅ ${result.sentCount} នាក់ជោគជ័យ`
+          ? result.migrationQueued
+            ? 'បានស្ដារ VIP Channel ថ្មី និងដាក់ជួរផ្ញើ Invite ទៅសមាជិក VIP ក្នុង Background ជោគជ័យ'
+            : `បានស្ដារ VIP Channel ថ្មី និងផ្ញើ Invite ទៅ ${result.sentCount} នាក់ជោគជ័យ`
           : `បានប្ដូរ ${result.role} Channel ទៅកាន់ ${result.newChannelId} ជោគជ័យ`,
       data: { ...result, videoSyncQueued },
     });

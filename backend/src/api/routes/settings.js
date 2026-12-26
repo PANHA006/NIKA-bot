@@ -48,12 +48,24 @@ router.put('/admin', async (req, res) => {
       gatewayStoreLabel,
     } = req.body || {};
 
-    await updateSupportSettings({ supportUsername, serviceHours });
-    if (gatewayAccountId !== undefined || gatewayMerchantName !== undefined) {
+    if (supportUsername !== undefined || serviceHours !== undefined) {
+      const currentSupport = getSupportSettingsSync();
+      await updateSupportSettings({
+        supportUsername: supportUsername !== undefined ? supportUsername : currentSupport.username,
+        serviceHours: serviceHours !== undefined ? serviceHours : currentSupport.serviceHours,
+      });
+    }
+    if (
+      gatewayAccountId !== undefined ||
+      gatewayMerchantName !== undefined ||
+      gatewayStoreLabel !== undefined
+    ) {
+      const currentGateway = getGatewaySettingsSync();
       await updateGatewaySettings({
-        gatewayAccountId,
-        gatewayMerchantName,
-        gatewayStoreLabel,
+        gatewayAccountId: gatewayAccountId !== undefined ? gatewayAccountId : currentGateway.accountId,
+        gatewayMerchantName:
+          gatewayMerchantName !== undefined ? gatewayMerchantName : currentGateway.merchantName,
+        gatewayStoreLabel: gatewayStoreLabel !== undefined ? gatewayStoreLabel : currentGateway.storeLabel,
       });
     }
 

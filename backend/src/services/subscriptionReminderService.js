@@ -22,8 +22,14 @@ const formatDate = (date) =>
     year: 'numeric',
   }).format(date);
 
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
 export const buildReminderMessage = ({ name, expireDate, daysLeft }) => {
-  const safeName = name || 'សមាជិក';
+  const safeName = escapeHtml(name || 'សមាជិក');
   return (
     `⏳ <b>សួស្តី ${safeName}!</b>\n\n` +
     `សមាជិកភាព <b>VIP Monthly</b> របស់អ្នកនឹងផុតកំណត់ក្នុង <b>${daysLeft} ថ្ងៃ</b> ` +

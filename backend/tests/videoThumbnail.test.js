@@ -116,6 +116,7 @@ describe('Video Browser (/video_thumbnail & 🖼️ Video)', () => {
       }),
       checkSub: async () => ({ hasAccess: true, planType: 'LIFETIME' }),
       createInviteLink: async () => ({ success: true, inviteLink: 'https://t.me/+vipOneTime' }),
+      getFreeLinks: async () => ({ freeUrl: 'https://t.me/+freeTest' }),
     });
 
     assert.equal(calls.answerCbQuery, 1);
@@ -128,7 +129,9 @@ describe('Video Browser (/video_thumbnail & 🖼️ Video)', () => {
     const rows = extra.reply_markup.inline_keyboard;
     assert.equal(rows[0][0].text, '🚀 ចូលរួម VIP Channel ឥឡូវនេះ');
     assert.equal(rows[0][0].url, 'https://t.me/+vipOneTime');
-    assert.equal(rows[1][0].callback_data, 'vid_back:2');
+    assert.equal(rows[1][0].text, '🎬 ចូល Free Channel');
+    assert.equal(rows[1][0].url, 'https://t.me/+freeTest');
+    assert.equal(rows[2][0].callback_data, 'vid_back:2');
   });
 
   it('videoViewHandler shows Buy VIP + Free Channel + Back button for Free user', async () => {

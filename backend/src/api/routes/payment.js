@@ -88,7 +88,8 @@ router.post('/webhook', async (req, res) => {
     }
 
     // ប្រសិនបើសារបញ្ជាក់ថាការបង់ប្រាក់បានជោគជ័យ
-    if (status === 'PAID' || status === 'SUCCESS' || status === 'COMPLETED') {
+    const normalizedStatus = String(status || '').trim().toUpperCase();
+    if (normalizedStatus === 'PAID' || normalizedStatus === 'SUCCESS' || normalizedStatus === 'COMPLETED') {
       const activateResult = await activateSubscription(orderId, transactionRef);
 
       if (activateResult.success) {
@@ -110,6 +111,11 @@ router.post('/webhook', async (req, res) => {
           message: 'Webhook processed successfully, subscription activated & invite sent.',
         });
       }
+
+      return res.status(500).json({
+        success: false,
+        error: activateResult.error || 'Failed to activate subscription',
+      });
     }
 
     return res.json({ success: true, message: `Webhook recorded with status: ${status}` });

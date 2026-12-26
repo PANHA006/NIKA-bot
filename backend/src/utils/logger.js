@@ -10,6 +10,7 @@
  * លេចចូល log ពីកន្លែងណាមួយដែលភ្លេច។
  */
 import pino from 'pino';
+import { pushLogEntry } from '../services/logBufferService.js';
 
 const isProduction = process.env.NODE_ENV === 'production';
 // Node test runner កំណត់ NODE_TEST_CONTEXT — បិទ log ដើម្បីកុំឱ្យរំខាន test output
@@ -31,10 +32,10 @@ const loadPrettyTransport = () => {
       target: 'pino-pretty',
       options: {
         colorize: true,
-        translateTime: 'HH:MM:ss',
-        ignore: 'pid,hostname',
+        translateTime: 'SYS:yyyy-mm-dd HH:MM:ss',
+        ignore: 'pid,hostname,service',
         messageFormat: '{msg}',
-        singleLine: false,
+        singleLine: true,
       },
     };
   } catch {
@@ -85,9 +86,13 @@ const wrapLogger = (instance) =>
         return (...args) => {
           const [first, second, ...rest] = args;
           if (typeof first === 'string') {
-            return target[prop](interpolate(undefined, first), ...(second === undefined ? [] : [second, ...rest]));
+            const msg = interpolate(undefined, first);
+            pushLogEntry({ level: prop, message: msg });
+            return target[prop](msg, ...(second === undefined ? [] : [second, ...rest]));
           }
-          return target[prop](first, interpolate(first, second), ...rest);
+          const msg = interpolate(first, second);
+          pushLogEntry({ level: prop, message: msg, meta: first });
+          return target[prop](first, msg, ...rest);
         };
       }
       if (prop === 'child') return (bindings) => wrapLogger(target.child(bindings));

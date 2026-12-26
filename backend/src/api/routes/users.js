@@ -116,6 +116,13 @@ router.post('/', async (req, res) => {
     const cleanName = String(name || '').trim();
     const cleanUsername = username ? String(username).trim().replace(/^@+/, '') : null;
     const normalizedPlan = String(planType || 'NONE').trim().toUpperCase();
+    const VALID_CREATE_PLANS = new Set(['NONE', 'MONTHLY', 'LIFETIME']);
+    if (!VALID_CREATE_PLANS.has(normalizedPlan)) {
+      return res.status(400).json({
+        success: false,
+        error: `planType មិនត្រឹមត្រូវ (${normalizedPlan}) — ប្រើបានតែ NONE, MONTHLY, ឬ LIFETIME`,
+      });
+    }
 
     if (!cleanTelegramId || !cleanName) {
       return res.status(400).json({
@@ -206,6 +213,13 @@ router.put('/:id', async (req, res) => {
     let shouldRemoveFromVip = Boolean(isBanned);
     if (planType !== undefined) {
       const normalizedPlan = String(planType).trim().toUpperCase();
+      const VALID_UPDATE_PLANS = new Set(['NONE', 'MONTHLY', 'LIFETIME', 'TRIAL']);
+      if (!VALID_UPDATE_PLANS.has(normalizedPlan)) {
+        return res.status(400).json({
+          success: false,
+          error: `planType មិនត្រឹមត្រូវ (${normalizedPlan})`,
+        });
+      }
       if (normalizedPlan === 'NONE') {
         shouldRemoveFromVip = true;
         await prisma.subscription.updateMany({

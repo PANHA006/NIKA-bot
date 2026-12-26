@@ -40,7 +40,7 @@
   --radius-lg: 16px;
   --radius-pill: 9999px;
   
-  --font-family: 'Kantumruy Pro', 'Plus Jakarta Sans', Roboto, -apple-system, sans-serif;
+  --font-family: 'Plus Jakarta Sans', 'Battambang', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 * {
@@ -53,8 +53,17 @@ body {
   font-family: var(--font-family);
   background-color: var(--bg-app);
   color: var(--text-primary);
+  line-height: 1.65;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 .dashboard-container {

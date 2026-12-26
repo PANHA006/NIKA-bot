@@ -31,7 +31,8 @@ while true; do
         ACTUAL_SHA=$(sha256sum "$TMP_FILE" | awk '{print $1}')
         if [ "$ACTUAL_SHA" = "$SHA256" ]; then
           echo "🗄️  SHA-256 ត្រឹមត្រូវ — កំពុង Restore ចូល ${PGDATABASE} ..."
-          if gunzip -c "$TMP_FILE" | psql -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" >/dev/null; then
+          psql -v ON_ERROR_STOP=1 -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -c "DROP SCHEMA IF EXISTS pgboss, public CASCADE; CREATE SCHEMA public;" >/dev/null
+          if gunzip -c "$TMP_FILE" | psql -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" >/dev/null; then
             printf '%s' "$CURRENT_MARKER" > "$STATE_FILE"
             echo "✅ Restore ជោគជ័យ: ${FILENAME}"
           else

@@ -4,6 +4,7 @@ import { bot } from '../config/bot.js';
 import { sendInviteLinkToUser } from './channelService.js';
 import { findOrCreateUser } from './userService.js';
 import { upsertUserState } from './userStateService.js';
+import { USER_STATES } from '../domain/user/userStateMachine.js';
 import { logger } from '../utils/logger.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { calculateSubscriptionOutcome } from '../domain/payment/subscriptionPolicy.js';
@@ -36,7 +37,7 @@ export const cancelPendingPaymentOrder = async ({ userId, orderId }) => {
     await prisma.userState
       .updateMany({
         where: { pendingOrderId: String(orderId) },
-        data: { pendingOrderId: null, currentState: 'IDLE', lastAction: 'PAYMENT_CANCELLED' },
+        data: { pendingOrderId: null, currentState: USER_STATES.IDLE, lastAction: 'PAYMENT_CANCELLED' },
       })
       .catch(() => {});
   }
@@ -90,6 +91,8 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
           Number(existingPending.amount) === Number(amount);
         if (samePlanAndAmount && (existingPending.qrString || existingPending.qrImage)) {
           if (userKey) qrCooldownByUser.set(userKey, Date.now());
+          const safeQrImage =
+            existingPending.qrImage === 'BASE64_IMAGE' ? null : existingPending.qrImage;
           return {
             success: true,
             reused: true,
@@ -97,7 +100,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
             orderId: existingPending.orderId,
             amount: Number(existingPending.amount ?? amount),
             planType: existingPending.planType,
-            qrImage: existingPending.qrImage,
+            qrImage: safeQrImage,
             qrString: existingPending.qrString,
             md5: existingPending.transactionRef,
           };
@@ -138,7 +141,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
     // ២. ហៅ Payment Gateway API ផ្លូវការ (/api/v1/khqr/generate)
     const gateway = getGatewaySettingsSync();
     try {
-      logger.info({ orderId, amount }, 'Creating KHQR via gateway API ({orderId}, ${amount})...');
+      logger.info({ orderId, amount }, 'Creating KHQR via gateway');
       const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
         method: 'POST',
         headers: {
@@ -192,7 +195,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
       where: { id: payment.id },
       data: {
         qrString,
-        qrImage: qrImage?.startsWith('data:image') ? 'BASE64_IMAGE' : qrImage, // កុំ save Base64 វែងពេកចូល DB
+        qrImage,
         transactionRef: md5 || `TXN-${orderId}`,
       },
     });
@@ -246,7 +249,9 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     if (md5 && !md5.startsWith('TXN-')) {
       try {
         logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
-        const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`);
+        const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`, {
+          signal: AbortSignal.timeout(8000),
+        });
         
         if (response.ok) {
           const status = await response.json();
@@ -339,6 +344,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
         userId: payment.userId,
         status: 'ACTIVE',
       },
+      orderBy: { createdAt: 'desc' },
     });
 
     const outcome = calculateSubscriptionOutcome({
@@ -356,6 +362,7 @@ export const activateSubscription = async (orderId, transactionRef = null) => {
             ? { planType: outcome.planType }
             : {}),
           expireDate: outcome.expireDate,
+          renewalRemindedAt: null,
           updatedAt: now,
         },
       });
@@ -392,7 +399,6 @@ export const checkUserActiveSubscription = async (telegramId) => {
         subscriptions: {
           where: { status: 'ACTIVE' },
           orderBy: { createdAt: 'desc' },
-          take: 1,
         },
       },
     });
@@ -401,23 +407,31 @@ export const checkUserActiveSubscription = async (telegramId) => {
       return { hasAccess: false };
     }
 
-    const sub = user.subscriptions[0];
     const now = new Date();
-
-    if (sub.planType === 'LIFETIME') {
+    const lifetimeSub = user.subscriptions.find((s) => s.planType === 'LIFETIME');
+    if (lifetimeSub) {
       return { hasAccess: true, planType: 'LIFETIME', expireDate: null };
     }
 
-    if (sub.expireDate && sub.expireDate > now) {
-      return { hasAccess: true, planType: sub.planType, expireDate: sub.expireDate };
+    const validSub = user.subscriptions.find((s) => s.expireDate && s.expireDate > now);
+    if (validSub) {
+      return { hasAccess: true, planType: validSub.planType, expireDate: validSub.expireDate };
     }
 
-    await prisma.subscription.update({
-      where: { id: sub.id },
-      data: { status: 'EXPIRED' },
-    });
+    const expiredIds = user.subscriptions.map((s) => s.id).filter(Boolean);
+    if (expiredIds.length > 0 && typeof prisma.subscription.updateMany === 'function') {
+      await prisma.subscription.updateMany({
+        where: { id: { in: expiredIds } },
+        data: { status: 'EXPIRED' },
+      });
+    } else {
+      await prisma.subscription.update({
+        where: { id: user.subscriptions[0].id },
+        data: { status: 'EXPIRED' },
+      });
+    }
 
-    return { hasAccess: false, planType: sub.planType, isExpired: true };
+    return { hasAccess: false, planType: user.subscriptions[0].planType, isExpired: true };
   } catch (error) {
     logger.error({ err: error }, 'Error checking user subscription:');
     return { hasAccess: false };
@@ -451,7 +465,7 @@ const processExpiredSubscriptionUsers = async ({
 
     await upsertUserState({
       userId: sub.userId,
-      currentState: 'VIP_EXPIRED',
+      currentState: USER_STATES.VIP_EXPIRED,
       lastAction: 'SUBSCRIPTION_EXPIRED',
     }).catch(() => {});
 
@@ -611,7 +625,7 @@ export const claimFreeTrial = async (
 
     await upsertUserState({
       userId: user.id,
-      currentState: 'VIP_ACTIVE',
+      currentState: USER_STATES.VIP_ACTIVE,
       lastAction: 'CLAIM_FREE_TRIAL',
     }).catch(() => {});
 
@@ -650,10 +664,13 @@ export const getActiveVipChatIds = async () => {
 /**
  * ដក User ចេញពី VIP Channel និង VIP Discussion Group (ban រួច unban វិញភ្លាម ដើម្បីកុំឱ្យជាប់ blacklist)
  */
-export const removeUserFromVipChats = async (telegramId, { telegram = bot.telegram } = {}) => {
+export const removeUserFromVipChats = async (
+  telegramId,
+  { telegram = bot.telegram, chatIds: providedChatIds = null } = {}
+) => {
   if (!telegramId) return { removedChats: 0 };
 
-  const chatIds = await getActiveVipChatIds();
+  const chatIds = providedChatIds ? Array.from(providedChatIds) : await getActiveVipChatIds();
   let removedChats = 0;
   const numericUserId = Number(telegramId);
   for (const chatId of chatIds) {
@@ -898,7 +915,7 @@ export const cleanupExpiredPayments = async ({
           where: { pendingOrderId: { in: expiredOrderIds } },
           data: {
             pendingOrderId: null,
-            currentState: 'IDLE',
+            currentState: USER_STATES.IDLE,
             lastAction: 'payment_expired',
           },
         });

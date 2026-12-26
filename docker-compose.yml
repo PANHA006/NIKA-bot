@@ -4,6 +4,11 @@ services:
     image: postgres:16-alpine
     container_name: nika_postgres
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD ត្រូវកំណត់ក្នុង .env}
@@ -23,6 +28,11 @@ services:
     build: ./backend
     container_name: nika_backend
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,6 +116,11 @@ services:
     build: ./frontend-admin-dashboard
     container_name: nika_frontend_dashboard
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       - backend
     ports:
@@ -122,6 +137,11 @@ services:
     image: postgres:16-alpine
     container_name: nika_backup
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       postgres:
         condition: service_healthy
@@ -141,12 +161,14 @@ services:
         echo "🕒 backup service បានចាប់ផ្ដើម (រៀងរាល់ $${BACKUP_INTERVAL_HOURS} ម៉ោង)";
         while true; do
           ts=$$(date +%Y%m%d-%H%M%S);
+          sql_tmp=/backups/.$${PGDATABASE}-$$ts.sql.tmp;
           file=/backups/$${PGDATABASE}-$$ts.sql.gz;
-          if pg_dump --clean --if-exists --no-owner | gzip -9 > "$$file"; then
+          if pg_dump --clean --if-exists --no-owner -f "$$sql_tmp" && gzip -9 -c "$$sql_tmp" > "$$file"; then
+            rm -f "$$sql_tmp";
             echo "✅ backup: $$file ($$(du -h "$$file" | cut -f1))";
           else
             echo "❌ backup បរាជ័យ — លុបឯកសារទទេ";
-            rm -f "$$file";
+            rm -f "$$sql_tmp" "$$file";
           fi;
           find /backups -maxdepth 1 -name "$${PGDATABASE}-*.sql.gz" -mtime +$${BACKUP_RETENTION_DAYS} -delete;
           sleep $$((BACKUP_INTERVAL_HOURS * 3600));

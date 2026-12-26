@@ -9,6 +9,7 @@ import ChannelsPage from './components/ChannelsPage.jsx';
 import ChannelModal from './components/ChannelModal.jsx';
 import RecoveryTab from './components/RecoveryTab.jsx';
 import PromotionsPage from './components/PromotionsPage.jsx';
+import LogsPage from './components/LogsPage.jsx';
 import AdminSettingsModal from './components/AdminSettingsModal.jsx';
 import ThumbnailsTab from './features/videos/ThumbnailsTab.jsx';
 import { apiFetch, logoutAdmin } from './api.js';
@@ -90,7 +91,11 @@ export default function App() {
     try {
       const res = await apiFetch(`/api/channels/${ch.id}/check`, { method: 'POST' }, { onUnauthorized: handleUnauthorized });
       if (res.ok) {
+        setErrorBanner(null);
         fetchData({ manual: true });
+      } else {
+        const data = await res.json().catch(() => null);
+        setErrorBanner(data?.error || 'បរាជ័យក្នុងការពិនិត្យស្ថានភាព Channel');
       }
     } catch {
       setErrorBanner('បរាជ័យក្នុងការពិនិត្យស្ថានភាព Channel');
@@ -119,7 +124,11 @@ export default function App() {
     try {
       const res = await apiFetch(`/api/channels/${ch.id}`, { method: 'DELETE' }, { onUnauthorized: handleUnauthorized });
       if (res.ok) {
+        setErrorBanner(null);
         fetchData({ manual: true });
+      } else {
+        const data = await res.json().catch(() => null);
+        setErrorBanner(data?.error || 'បរាជ័យក្នុងការលុប Channel');
       }
     } catch {
       setErrorBanner('បរាជ័យក្នុងការលុប Channel');
@@ -131,7 +140,11 @@ export default function App() {
     try {
       const res = await apiFetch(`/api/users/${user.id}`, { method: 'DELETE' }, { onUnauthorized: handleUnauthorized });
       if (res.ok) {
+        setErrorBanner(null);
         fetchData({ manual: true });
+      } else {
+        const data = await res.json().catch(() => null);
+        setErrorBanner(data?.error || data?.message || 'បរាជ័យក្នុងការលុប User');
       }
     } catch {
       setErrorBanner('បរាជ័យក្នុងការលុប User');
@@ -504,6 +517,7 @@ export default function App() {
               onSyncChannelVideos={handleSyncChannelVideos}
               onDeleteChannel={handleDeleteChannel}
               onOpenRecovery={() => setRecoveryModalOpen(true)}
+              onUnauthorized={handleUnauthorized}
             />
           )}
 
@@ -529,6 +543,11 @@ export default function App() {
           {/* 7. Promotion Management */}
           {activeTab === 'promotions' && (
             <PromotionsPage onUnauthorized={handleUnauthorized} />
+          )}
+
+          {/* 8. Logs Management */}
+          {activeTab === 'logs' && (
+            <LogsPage onUnauthorized={handleUnauthorized} />
           )}
         </div>
       </main>

@@ -11,6 +11,7 @@ import {
   getActiveFreeChannelId,
   getActiveStorageChannelId,
   getChannelDiscussionId,
+  updateTelegramVideoPosts,
 } from './channelService.js';
 
 const isVipSentPost = (post, vipChannelId) =>
@@ -250,10 +251,35 @@ export const syncEpisodesForVideo = async (videoId, episodesInput = []) => {
   return results;
 };
 
+const videoQueueById = new Map();
+
+const runSequentiallyForVideo = (videoId, task) => {
+  const key = String(videoId);
+  const prev = videoQueueById.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  videoQueueById.set(key, next);
+  next.finally(() => {
+    if (videoQueueById.get(key) === next) {
+      videoQueueById.delete(key);
+    }
+  });
+  return next;
+};
+
 /**
  * បង្ហោះ Episodes ដែលមិនទាន់បាន Comment ចូល Discussion Thread របស់ VIP Channel
  */
 export const postPendingEpisodesToDiscussion = async (
+  videoId,
+  telegram = bot.telegram,
+  { delayMs = 350 } = {}
+) => {
+  return runSequentiallyForVideo(videoId, () =>
+    postPendingEpisodesToDiscussionInternal(videoId, telegram, { delayMs })
+  );
+};
+
+const postPendingEpisodesToDiscussionInternal = async (
   videoId,
   telegram = bot.telegram,
   { delayMs = 350 } = {}
@@ -549,8 +575,17 @@ export const linkDiscussionPostToVideo = async (
   if (!matchedVideo) return null;
 
   let linkedRole = null;
-  const updatedPosts = (Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : []).map(
-    (p) => {
+  await runSequentiallyForVideo(matchedVideo.id, async () => {
+    const freshVideo = await prisma.videoThumbnail
+      .findUnique({ where: { id: matchedVideo.id } })
+      .catch(() => null);
+    const currentPosts = Array.isArray(freshVideo?.sentPosts)
+      ? freshVideo.sentPosts
+      : Array.isArray(matchedVideo.sentPosts)
+      ? matchedVideo.sentPosts
+      : [];
+
+    const updatedPosts = currentPosts.map((p) => {
       if (!matchesTargetPost(p)) return p;
       linkedRole = isStorageSentPost(p, storageChannelId)
         ? 'STORAGE'
@@ -565,12 +600,12 @@ export const linkDiscussionPostToVideo = async (
         discussionChatId: String(discussionChatId),
         discussionMessageId: Number(discussionMessageId),
       };
-    }
-  );
+    });
 
-  await prisma.videoThumbnail.update({
-    where: { id: matchedVideo.id },
-    data: { sentPosts: updatedPosts },
+    await prisma.videoThumbnail.update({
+      where: { id: matchedVideo.id },
+      data: { sentPosts: updatedPosts },
+    });
   });
 
   const postResult = await postPendingEpisodesToDiscussion(matchedVideo.id, telegram);
@@ -601,7 +636,7 @@ export const ingestEpisodeFromStorageComment = async (message, telegram = bot.te
   const media = message.video || message.document;
   if (!media?.file_id) return null;
 
-  const threadMsgId = Number(message.reply_to_message?.message_id || message.message_thread_id);
+  const threadMsgId = Number(message.message_thread_id || message.reply_to_message?.message_id);
   if (!Number.isInteger(threadMsgId) || threadMsgId <= 0) return null;
 
   const chatId = String(message.chat.id);
@@ -789,9 +824,54 @@ const processStorageCommentEpisode = async ({
     .catch(() => {});
 
   const vipCommentResult = await postPendingEpisodesToDiscussion(matchedVideo.id, telegram);
+  const sentPosts = Array.isArray(matchedVideo.sentPosts) ? matchedVideo.sentPosts : [];
+  if (sentPosts.length > 0) {
+    scheduleVideoCaptionCountRefresh(matchedVideo.id, telegram);
+  }
   return {
     videoId: matchedVideo.id,
     episode: createdEpisode,
     vipCommentResult,
   };
+};
+
+const captionRefreshTimers = new Map();
+
+const scheduleVideoCaptionCountRefresh = (videoId, telegram, delayMs = 2000) => {
+  const key = String(videoId);
+  const existingTimer = captionRefreshTimers.get(key);
+  if (existingTimer) clearTimeout(existingTimer);
+
+  const timer = setTimeout(async () => {
+    captionRefreshTimers.delete(key);
+    try {
+      const [video, epCount] = await Promise.all([
+        typeof prisma.videoThumbnail?.findUnique === 'function'
+          ? prisma.videoThumbnail.findUnique({ where: { id: Number(videoId) } })
+          : null,
+        typeof prisma.videoEpisode?.count === 'function'
+          ? prisma.videoEpisode.count({ where: { videoId: Number(videoId) } })
+          : null,
+      ]);
+      const sentPosts = Array.isArray(video?.sentPosts) ? video.sentPosts : [];
+      if (video && sentPosts.length > 0 && Number.isFinite(Number(epCount))) {
+        await updateTelegramVideoPosts(
+          {
+            sentPosts,
+            videoTitle: video.videoTitle,
+            videoThumbnail: video.videoThumbnail,
+            description: video.description,
+            status: video.status,
+            episodeCount: Number(epCount),
+          },
+          telegram
+        );
+      }
+    } catch {
+      // ignore background caption refresh errors
+    }
+  }, delayMs);
+
+  if (typeof timer.unref === 'function') timer.unref();
+  captionRefreshTimers.set(key, timer);
 };

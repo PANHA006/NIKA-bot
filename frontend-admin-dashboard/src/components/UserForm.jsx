@@ -211,6 +211,9 @@ export default function UserForm({
               style={{ width: '100%', padding: '10px 12px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', backgroundColor: '#fff' }}
             >
               <option value="NONE">⚪ Free User (គ្មាន VIP)</option>
+              {planType === 'TRIAL' && (
+                <option value="TRIAL">🎁 VIP Free Trial (រក្សាទុក Trial បច្ចុប្បន្ន)</option>
+              )}
               <option value="MONTHLY">🌟 VIP Monthly (30 ថ្ងៃ)</option>
               <option value="LIFETIME">👑 VIP Lifetime</option>
             </select>

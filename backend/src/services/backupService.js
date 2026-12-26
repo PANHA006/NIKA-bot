@@ -86,10 +86,17 @@ const runPgDumpToFile = async ({ cmd, args, tmpPath }) => {
     });
   });
 
-  await Promise.all([
-    pipeline(dumpProc.stdout, createGzip({ level: 9 }), createWriteStream(tmpPath)),
-    exitPromise,
-  ]);
+  try {
+    await Promise.all([
+      pipeline(dumpProc.stdout, createGzip({ level: 9 }), createWriteStream(tmpPath)),
+      exitPromise,
+    ]);
+  } catch (err) {
+    if (!dumpProc.killed) {
+      dumpProc.kill('SIGTERM');
+    }
+    throw err;
+  }
 };
 
 export const createDatabaseBackup = async ({
@@ -154,7 +161,9 @@ export const createDatabaseBackup = async ({
     } catch (err) {
       await fs.unlink(tmpPath).catch(() => {});
       if (err?.code === 'ENOENT') {
-        throw new Error('មិនមាន pg_dump ឬ Docker នៅលើម៉ាស៊ីននេះទេ — សូមបើក Docker ឬដំឡើង postgresql-client');
+        throw new Error('មិនមាន pg_dump ឬ Docker នៅលើម៉ាស៊ីននេះទេ — សូមបើក Docker ឬដំឡើង postgresql-client', {
+          cause: err,
+        });
       }
       throw err;
     }

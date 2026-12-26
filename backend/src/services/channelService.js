@@ -9,6 +9,7 @@ import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { getActiveServiceChannelId } from './channelState.js';
 import { getFreeChannelLinks } from './channelRecovery.js';
 import { escapeHtml, maskText } from '../domain/channel/masking.js';
+import { BASE_PRICES, formatUsdShort } from '../config/pricing.js';
 
 export {
   FREE_CHANNEL_ID,
@@ -49,7 +50,9 @@ export {
   buildFreeChannelActionKeyboard,
   buildFreeChannelCaptionLinks,
   buildVideoCaption,
+  collectEpisodeCommentPosts,
   computeVideoChannelCoverage,
+  deleteTelegramEpisodeComments,
   deleteTelegramVideoPosts,
   getActiveVideoTargetChannels,
   getChannelSyncProgress,
@@ -65,9 +68,9 @@ export {
 export { maskText };
 
 const formatPlanLabel = (planType) => {
-  if (planType === 'LIFETIME') return '👑 VIP Lifetime ($5)';
+  if (planType === 'LIFETIME') return `👑 VIP Lifetime (${formatUsdShort(BASE_PRICES.LIFETIME)})`;
   if (planType === 'TRIAL') return '🎁 VIP Free Trial (24h)';
-  return '🌟 VIP Monthly ($1)';
+  return `🌟 VIP Monthly (${formatUsdShort(BASE_PRICES.MONTHLY)})`;
 };
 
 let cachedReceiptBotUsername = process.env.BOT_USERNAME?.replace(/^@/, '').trim() || null;

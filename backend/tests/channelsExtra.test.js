@@ -9,6 +9,7 @@ import {
   postVideoToTargets,
   updateTelegramVideoPosts,
   deleteTelegramVideoPosts,
+  deleteTelegramEpisodeComments,
   getPublicChannelLink,
   SERVICE_CHANNEL_ID,
   FREE_CHANNEL_ID,
@@ -271,6 +272,37 @@ describe('Extra Channels (NIKA sevice & NIKA free)', () => {
       assert.deepEqual(deletedMessages, [
         { chatId: '-100111', msgId: 101 },
         { chatId: '777888', msgId: 102 },
+      ]);
+    });
+
+    it('deletes episode comments from Telegram discussion groups when deleting video or EP', async () => {
+      const deleted = [];
+      const mockTelegram = {
+        deleteMessage: async (chatId, msgId) => {
+          deleted.push({ chatId, msgId });
+          return true;
+        },
+      };
+
+      const res = await deleteTelegramEpisodeComments(
+        [
+          {
+            id: 1,
+            postedComments: [
+              { discussionChatId: '-100999', commentMessageId: 501, role: 'VIP' },
+              { discussionChatId: '-100888', commentMessageId: 502, role: 'FREE' },
+              { discussionChatId: '-100999', commentMessageId: 501, role: 'VIP' },
+            ],
+          },
+        ],
+        mockTelegram
+      );
+
+      assert.equal(res.deletedCount, 2);
+      assert.equal(res.failedCount, 0);
+      assert.deepEqual(deleted, [
+        { chatId: '-100999', msgId: 501 },
+        { chatId: '-100888', msgId: 502 },
       ]);
     });
   });

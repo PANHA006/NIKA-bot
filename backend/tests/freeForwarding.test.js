@@ -57,7 +57,7 @@ describe('Free Channel & Free Chat Forwarding Policy', () => {
     };
 
     const channelSuffix = await buildFreeChannelCaptionLinks(fakeTelegram);
-    assert.match(channelSuffix, /សូមចុចមើលភាគវីដេអូនៅក្នុង Comment ខាងក្រោម/);
+    assert.match(channelSuffix, /សូមចុចមើលរឿងពេញនៅក្នុង Comment ខាងក្រោម/);
     assert.match(channelSuffix, /បើក Bot \/ ទិញ VIP/);
 
     const dmSuffix = await buildFreeChannelCaptionLinks(fakeTelegram, { includeCommentHint: false });

@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import pinoHttp from 'pino-http';
 import { randomUUID } from 'node:crypto';
 import authRouter from './routes/auth.js';
@@ -13,6 +13,8 @@ import backupRouter from './routes/backup.js';
 import channelsRouter from './routes/channels.js';
 import promotionsRouter from './routes/promotions.js';
 import settingsRouter from './routes/settings.js';
+import logsRouter from './routes/logs.js';
+import { pushLogEntry } from '../services/logBufferService.js';
 import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
@@ -190,6 +192,29 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   // Auth Routes
   app.use('/api/auth', authRouter);
 
+  // កត់ត្រាសកម្មភាព Admin API ចូល Logs Buffer (មិនរាប់ការ polling GET /api/logs)
+  app.use('/api', (req, res, next) => {
+    const startedAt = Date.now();
+    res.on('finish', () => {
+      const pathOnly = (req.originalUrl || req.url || '').split('?')[0];
+      if (pathOnly === '/api/health' || pathOnly.startsWith('/api/logs')) return;
+      if (req.method === 'GET' && !pathOnly.startsWith('/api/backup/download')) return;
+      const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
+      pushLogEntry({
+        level,
+        message: `Admin ${req.method} ${pathOnly} -> ${res.statusCode} (${Date.now() - startedAt}ms)`,
+        meta: {
+          category: pathOnly.startsWith('/api/payment/webhook') ? 'TOOL' : 'ADMIN',
+          method: req.method,
+          path: pathOnly,
+          statusCode: res.statusCode,
+          adminUsername: req.admin?.username || undefined,
+        },
+      });
+    });
+    next();
+  });
+
   // Mount Protected Admin API Routes
   app.use('/api/users', requireAdminAuth, usersRouter);
   app.use('/api/thumbnails', requireAdminAuth, thumbnailsRouter);
@@ -197,6 +222,7 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
   app.use('/api/channels', requireAdminAuth, channelsRouter);
   app.use('/api/promotions', requireAdminAuth, promotionsRouter);
   app.use('/api/settings', requireAdminAuth, settingsRouter);
+  app.use('/api/logs', requireAdminAuth, logsRouter);
 
   // Payment Routes (/webhook is public, admin endpoints are protected inside router)
   app.use('/api/payment', paymentRouter);

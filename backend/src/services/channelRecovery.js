@@ -5,6 +5,7 @@
  */
 import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
+import { BASE_PRICES, formatUsdShort } from '../config/pricing.js';
 import { prisma } from '../database/prisma.js';
 import { logger } from '../utils/logger.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
@@ -162,14 +163,13 @@ export const createOneTimeInviteLink = async ({
       expire_date: expireTimestamp, // ផុតកំណត់ក្នុង ២៤ ម៉ោង
     });
 
-    logger.info({ invite_invite_link: invite.invite_link, telegramId }, 'Created one-time invite link {invite_invite_link} for user {telegramId}');
+    logger.info({ telegramId, inviteLink: invite.invite_link }, 'Created one-time invite link');
     return { success: true, inviteLink: invite.invite_link };
   } catch (error) {
     logger.error({ channelId, error: error.message }, 'Failed to create invite link for channel {channelId}:');
-    const fallbackLink = `https://t.me/c/${channelId.replace('-100', '')}/test-invite-${Date.now()}`;
     return {
       success: false,
-      inviteLink: fallbackLink,
+      inviteLink: null,
       error: error.message,
     };
   }
@@ -190,10 +190,10 @@ export const sendInviteLinkToUser = async (
   try {
     const planText =
       planType === 'LIFETIME'
-        ? '👑 VIP Lifetime ($5 - មួយជីវិត)'
+        ? `👑 VIP Lifetime (${formatUsdShort(BASE_PRICES.LIFETIME)} - មួយជីវិត)`
         : planType === 'TRIAL'
           ? '🎁 VIP Free Trial (១ ថ្ងៃ / ២៤ ម៉ោង)'
-          : '🌟 VIP Monthly ($1 - ៣០ ថ្ងៃ)';
+          : `🌟 VIP Monthly (${formatUsdShort(BASE_PRICES.MONTHLY)} - ៣០ ថ្ងៃ)`;
 
     // បង្កើត One-Time Link
     const linkResult = await createOneTimeInviteLink({
@@ -203,6 +203,9 @@ export const sendInviteLinkToUser = async (
     });
 
     const inviteLink = linkResult.inviteLink;
+    if (!linkResult.success || !inviteLink) {
+      return { success: false, error: linkResult.error || 'Failed to create invite link' };
+    }
 
     if (orderId) {
       await prisma.payment.updateMany({
@@ -290,18 +293,27 @@ export const migrateSubscribersToNewChannel = async (newChannelId) => {
     const user = sub.user;
 
     try {
-      const linkResult = await withTelegramRetry(() =>
-        createOneTimeInviteLink({
+      const linkResult = await withTelegramRetry(async () => {
+        const res = await createOneTimeInviteLink({
           channelId: newChannelId,
           telegramId: user.telegramId,
           name: user.name || 'VIP Member',
           expireHours: 48,
-        })
-      );
+        });
+        if (!res.success || !res.inviteLink) {
+          throw new Error(res.error || 'Failed to create migration invite link');
+        }
+        return res;
+      });
+
+      const safeUserName = String(user.name || 'សមាជិក')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
 
       const message =
         `📢 <b>សេចក្តីជូនដំណឹងសំខាន់អំពីការប្ដូរ Channel ថ្មី! 🎁</b>\n\n` +
-        `សួស្ដី ${user.name}! ដោយសារ Channel ចាស់ជួបបញ្ហាបច្ចេកទេស ក្រុមការងារយើងបានបង្កើត Channel VIP ថ្មី។\n\n` +
+        `សួស្ដី ${safeUserName}! ដោយសារ Channel ចាស់ជួបបញ្ហាបច្ចេកទេស ក្រុមការងារយើងបានបង្កើត Channel VIP ថ្មី។\n\n` +
         `<blockquote>` +
         `🌟 <b>ស្ថានភាព:</b> សមាជិក VIP សកម្ម (${sub.planType})\n` +
         `💎 <b>សិទ្ធិពិសេស:</b> មិនចាំបាច់បង់ប្រាក់ម្ដងទៀតឡើយ!\n` +
@@ -419,6 +431,19 @@ export const getPublicChannelLink = async (channelId, telegram = bot.telegram) =
   }
 
   try {
+    if (typeof telegram?.getChat === 'function') {
+      const chat = await telegram.getChat(channelId).catch(() => null);
+      if (chat?.username) {
+        const publicUrl = `https://t.me/${chat.username}`;
+        getPublicInviteLinkCache().set(channelId, publicUrl);
+        return publicUrl;
+      }
+      if (chat?.invite_link) {
+        getPublicInviteLinkCache().set(channelId, chat.invite_link);
+        return chat.invite_link;
+      }
+    }
+
     const inviteLink = await telegram.exportChatInviteLink(channelId);
     if (inviteLink) {
       getPublicInviteLinkCache().set(channelId, inviteLink);
@@ -452,7 +477,8 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
   let bannedCount = 0;
 
   try {
-    const channels = await prisma.channel.findMany();
+    const channels = await prisma.channel.findMany({ where: { isActive: true } });
+    let stateChanged = false;
     for (const ch of channels) {
       checkedCount += 1;
       let nextStatus = 'LIVE';
@@ -479,6 +505,7 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
         ch.isActive !== nextIsActive ||
         (detectedDiscussionId && detectedDiscussionId !== ch.discussionChatId)
       ) {
+        stateChanged = true;
         await prisma.channel.update({
           where: { id: ch.id },
           data: {
@@ -488,6 +515,10 @@ export const checkAllChannelsHealth = async (telegram = bot.telegram) => {
           },
         });
       }
+    }
+    if (stateChanged) {
+      getPublicInviteLinkCache().clear();
+      await loadActiveChannelsFromDb().catch(() => {});
     }
   } catch (err) {
     logger.warn({ error: err.message }, 'Error checking channels health:');

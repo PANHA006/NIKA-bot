@@ -55,10 +55,11 @@ export const buildFreeChannelCaptionLinks = async (
   try {
     const { botUrl, serviceUrl } = await resolveFreeActionUrls(telegram);
     const receiptPart = serviceUrl ? `  |  <a href="${escapeHtml(serviceUrl)}">🧾 មើលវិក្កយបត្រ</a>` : '';
+    const actionLine = `\n\n👉 <a href="${escapeHtml(botUrl)}">🤖 បើក Bot / ទិញ VIP</a>${receiptPart}`;
     const commentHint = includeCommentHint
-      ? `\n\n👇 <b>សូមចុចមើលភាគវីដេអូនៅក្នុង Comment ខាងក្រោម 💬</b>`
-      : '\n';
-    return `${commentHint}\n👉 <a href="${escapeHtml(botUrl)}">🤖 បើក Bot / ទិញ VIP</a>${receiptPart}`;
+      ? `\n👇 <b>សូមចុចមើលរឿងពេញនៅក្នុង Comment ខាងក្រោម 👇</b>`
+      : '';
+    return `${actionLine}${commentHint}`;
   } catch {
     return '';
   }
@@ -89,6 +90,7 @@ export const postVideoToFreeChannel = async (
     videoThumbnail,
     description,
     status = 'ONGOING',
+    episodeCount = 0,
     sendAs = 'DOCUMENT',
     replyMarkup = null,
     captionSuffix = '',
@@ -102,7 +104,7 @@ export const postVideoToFreeChannel = async (
     return { success: false, error: 'Free Channel ID not configured' };
   }
 
-  const caption = `${buildVideoCaption(videoTitle, description, status)}${captionSuffix || ''}`;
+  const caption = `${buildVideoCaption(videoTitle, description, status, { episodeCount })}${captionSuffix || ''}`;
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   const normalizedSendAs = String(sendAs || 'DOCUMENT').toUpperCase() === 'PHOTO' ? 'PHOTO' : 'DOCUMENT';
   const extraMarkup = replyMarkup && typeof replyMarkup === 'object' ? replyMarkup : {};
@@ -195,6 +197,7 @@ export const postVideoToTargets = async (
     videoThumbnail,
     description,
     status = 'ONGOING',
+    episodeCount = 0,
     sendAs = 'DOCUMENT',
     targets = { bot: false, free: true, vip: true, backup: true },
   },
@@ -258,6 +261,7 @@ export const postVideoToTargets = async (
           videoThumbnail,
           description,
           status,
+          episodeCount,
           sendAs,
           captionSuffix: sharedCaptionSuffix,
           protectContent: shouldProtectChannelContent(target.role),
@@ -301,7 +305,7 @@ export const postVideoToTargets = async (
       if (!user.telegramId) continue;
       const res = await withTelegramRetry(() =>
         postVideoToFreeChannel(
-          { videoTitle, videoThumbnail, description, sendAs, captionSuffix: botCaptionSuffix },
+          { videoTitle, videoThumbnail, description, status, episodeCount, sendAs, captionSuffix: botCaptionSuffix },
           telegram,
           user.telegramId
         )
@@ -340,7 +344,7 @@ export const postVideoToTargets = async (
  * កែប្រែ Post លើ Telegram ទាំងអស់នៅពេល Admin Edit Video
  */
 export const updateTelegramVideoPosts = async (
-  { sentPosts = [], videoTitle, videoThumbnail, description, status = 'ONGOING', mediaChanged = false, delayMs },
+  { sentPosts = [], videoTitle, videoThumbnail, description, status = 'ONGOING', episodeCount = null, mediaChanged = false, delayMs },
   telegram = bot.telegram
 ) => {
   if (!Array.isArray(sentPosts) || sentPosts.length === 0) {
@@ -349,7 +353,7 @@ export const updateTelegramVideoPosts = async (
 
   const paceMs = delayMs ?? (sentPosts.length > 20 ? 35 : 0);
   const captionSuffix = await buildFreeChannelCaptionLinks(telegram);
-  const caption = `${buildVideoCaption(videoTitle, description, status)}${captionSuffix}`;
+  const caption = `${buildVideoCaption(videoTitle, description, status, { episodeCount })}${captionSuffix}`;
   const { mediaInput, isDataUrl } = parseMediaInput(videoThumbnail);
   let updatedCount = 0;
   let failedCount = 0;
@@ -423,6 +427,43 @@ export const deleteTelegramVideoPosts = async (
   }
 
   return { deletedCount, failedCount };
+};
+
+/**
+ * ប្រមូលបញ្ជី { chatId, messageId } ពី postedComments របស់ Episodes
+ */
+export const collectEpisodeCommentPosts = (episodes = []) => {
+  if (!Array.isArray(episodes) || episodes.length === 0) return [];
+  const list = [];
+  const seen = new Set();
+
+  for (const ep of episodes) {
+    const comments = Array.isArray(ep?.postedComments) ? ep.postedComments : [];
+    for (const c of comments) {
+      if (!c?.discussionChatId || !c?.commentMessageId) continue;
+      const key = `${c.discussionChatId}:${c.commentMessageId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        chatId: String(c.discussionChatId),
+        messageId: Number(c.commentMessageId),
+      });
+    }
+  }
+
+  return list;
+};
+
+/**
+ * លុប EP Comments លើ Telegram Discussion Groups នៅពេលលុប EP ឬ Video
+ */
+export const deleteTelegramEpisodeComments = async (
+  episodes = [],
+  telegram = bot.telegram,
+  options = {}
+) => {
+  const posts = collectEpisodeCommentPosts(episodes);
+  return deleteTelegramVideoPosts(posts, telegram, options);
 };
 
 export const VIDEO_TARGET_ROLES = ['VIP', 'FREE', 'BACKUP', 'STORAGE'];
