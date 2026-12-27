@@ -8,6 +8,7 @@ import {
   resolvePaymentProvider,
 } from '../src/services/paymentService.js';
 import { bakongTokenPool, isJwtExpired } from '../src/services/bakongTokenPool.js';
+import { createVerifyPaymentHandler } from '../src/handlers/commands/payment.js';
 
 describe('Bakong Direct KHQR & Open API Verification', () => {
   const originalPayment = prisma.payment;
@@ -304,5 +305,45 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     delete process.env.BAKONG_API_TOKEN;
     process.env.BAKONG_API_TOKENS = `${expiredJwt},${validJwt}`;
     assert.deepEqual(bakongTokenPool.getAvailableTokens(), [validJwt]);
+  });
+
+  it('returns quotaExhausted=true when all Bakong tokens hit 429 and prompts user to contact Admin', async () => {
+    delete process.env.BAKONG_API_TOKEN;
+    process.env.BAKONG_API_TOKENS = 'tok-exhausted-111111';
+    process.env.BAKONG_VERIFY_COOLDOWN_MS = '0';
+
+    globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) });
+
+    prisma.payment = {
+      findUnique: async () => ({
+        id: 15,
+        orderId: 'INV-QUOTA-1',
+        amount: '1.00',
+        currency: 'USD',
+        status: 'PENDING',
+        transactionRef: 'ea25c4cac4f145a4c1301c59c7ec3651',
+        user: { id: 1, telegramId: '12345' },
+      }),
+    };
+
+    const status = await checkGatewayPaymentStatus('INV-QUOTA-1');
+    assert.equal(status.paid, false);
+    assert.equal(status.quotaExhausted, true);
+
+    const replies = [];
+    const handler = createVerifyPaymentHandler({
+      checkStatus: async () => status,
+    });
+
+    await handler({
+      callbackQuery: { data: 'verify_pay:INV-QUOTA-1' },
+      answerCbQuery: async () => {},
+      reply: async (text, extra) => replies.push({ text, extra }),
+    });
+
+    assert.equal(replies.length, 1);
+    assert.match(replies[0].text, /អស់កូតាប្រចាំថ្ងៃ/);
+    const buttons = replies[0].extra.reply_markup.inline_keyboard.flat();
+    assert.equal(buttons[0].callback_data, 'btn_pay_admin');
   });
 });

@@ -41,6 +41,27 @@ const getBakongVerifyCooldownMs = () => {
   return Number.isFinite(raw) && raw >= 0 ? raw : 5 * 1000;
 };
 
+let lastQuotaExhaustedAlertAt = 0;
+const notifyAdminQuotaExhausted = async (orderId) => {
+  const now = Date.now();
+  if (now - lastQuotaExhaustedAlertAt < 60 * 60 * 1000) return;
+  lastQuotaExhaustedAlertAt = now;
+
+  const serviceChannelId = process.env.SERVICE_CHANNEL_ID;
+  if (!serviceChannelId || typeof bot?.telegram?.sendMessage !== 'function') return;
+
+  await bot.telegram
+    .sendMessage(
+      serviceChannelId,
+      `⚠️ <b>Bakong API Quota Exhausted (100 req/day)</b>\n\n` +
+        `• Token ទាំងអស់បានអស់កូតាប្រចាំថ្ងៃ (<code>429</code>)។\n` +
+        `• វិក្កយបត្រចុងក្រោយ: <code>${orderId}</code>\n` +
+        `• ដំណោះស្រាយ: បន្ថែម Token ថ្មីចូល <code>BAKONG_API_TOKENS</code> ឬជួយ Approve វិក្កយបត្រជូនអតិថិជន។`,
+      { parse_mode: 'HTML' }
+    )
+    .catch(() => {});
+};
+
 /**
  * បោះបង់វិក្កយបត្រ PENDING របស់ User ដោយផ្ទាល់ (PENDING ➜ FAILED)
  */
@@ -312,6 +333,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     }
 
     let isPaid = false;
+    let quotaExhausted = false;
     const md5 = payment.transactionRef;
     const provider = resolvePaymentProvider();
 
@@ -332,9 +354,9 @@ export const checkGatewayPaymentStatus = async (orderId) => {
             for (;;) {
               const token = bakongTokenPool.acquireToken(triedTokens);
               if (!token) {
-                if (triedTokens.size === 0) {
-                  logger.error({ orderId }, 'No active Bakong API tokens available (all expired, rate-limited, or disabled)');
-                }
+                quotaExhausted = true;
+                logger.error({ orderId }, 'No active Bakong API tokens available (all expired, rate-limited, or disabled)');
+                notifyAdminQuotaExhausted(orderId).catch(() => {});
                 break;
               }
               triedTokens.add(token);
@@ -436,6 +458,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       success: true,
       paid: isPaid,
       status: isPaid ? 'SUCCESS' : payment.status,
+      ...(quotaExhausted ? { quotaExhausted: true } : {}),
       payment,
       transactionRef: md5,
     };

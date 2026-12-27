@@ -48,6 +48,13 @@ export const isJwtExpired = (token, nowMs = Date.now()) => {
   }
 };
 
+export const msUntilNextPhnomPenhMidnight = (nowMs = Date.now()) => {
+  const offsetMs = 7 * 60 * 60 * 1000;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const msIntoDay = (nowMs + offsetMs) % dayMs;
+  return dayMs - msIntoDay + 5 * 60 * 1000;
+};
+
 /**
  * បង្កើត Token Pool សម្រាប់ Round-Robin និង Auto-Failover ពេលជួប 429 / 401
  */
@@ -94,9 +101,13 @@ export const createBakongTokenPool = () => {
     return available[idx];
   };
 
-  const markRateLimited = (token, cooldownMs = 60 * 60 * 1000, nowMs = Date.now()) => {
+  const markRateLimited = (token, cooldownMs = null, nowMs = Date.now()) => {
     const st = getState(token);
-    st.cooldownUntil = nowMs + cooldownMs;
+    const waitMs =
+      typeof cooldownMs === 'number' && cooldownMs >= 0
+        ? cooldownMs
+        : msUntilNextPhnomPenhMidnight(nowMs);
+    st.cooldownUntil = nowMs + waitMs;
   };
 
   const markInvalid = (token) => {

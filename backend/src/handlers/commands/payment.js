@@ -432,12 +432,44 @@ export const createVerifyPaymentHandler = ({
             inviteLink: inviteResult?.inviteLink,
           }).catch(() => {});
         }
-      } else {
+      } else if (checkResult.quotaExhausted) {
+      await ctx.reply(
+        `⏳ <b>ប្រព័ន្ធពិនិត្យស្វ័យប្រវត្តិកំពុងមមាញឹក (អស់កូតាប្រចាំថ្ងៃ)!</b>\n\n` +
+        `<blockquote>` +
+        `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${escapeHtml(orderId)}</code>\n` +
+        `⚡ <b>ស្ថានភាព:</b> ⏳ រង់ចាំការពិនិត្យដោយ Admin` +
+        `</blockquote>\n\n` +
+        `👉 ប្រសិនបើអ្នកបានស្កេនបង់ប្រាក់រួចហើយ សូមចុចប៊ូតុង <b>📞 ទាក់ទង Admin</b> ខាងក្រោម រួចផ្ញើរូបភាពវិក្កយបត្រ ដើម្បីឱ្យ Admin បើក VIP ជូនភ្លាមៗ!`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')],
+            [Markup.button.callback('🔄 សាកល្បងពិនិត្យម្ដងទៀត', `verify_pay:${orderId}`)],
+          ]),
+        }
+      );
+    } else {
         await ctx.reply(
           `⚠️ ការទូទាត់ត្រូវបានរកឃើញ ប៉ុន្តែមិនអាចបើកសិទ្ធិ VIP ដោយស្វ័យប្រវត្តិបានទេ (${escapeHtml(activateResult.error || 'សូមទាក់ទង Admin')})។\nលេខវិក្កយបត្រ៖ <code>${escapeHtml(orderId)}</code>`,
           { parse_mode: 'HTML' }
         );
       }
+    } else if (checkResult.quotaExhausted) {
+      await ctx.reply(
+        `⏳ <b>ប្រព័ន្ធពិនិត្យស្វ័យប្រវត្តិកំពុងមមាញឹក (អស់កូតាប្រចាំថ្ងៃ)!</b>\n\n` +
+        `<blockquote>` +
+        `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${escapeHtml(orderId)}</code>\n` +
+        `⚡ <b>ស្ថានភាព:</b> ⏳ រង់ចាំការពិនិត្យដោយ Admin` +
+        `</blockquote>\n\n` +
+        `👉 ប្រសិនបើអ្នកបានស្កេនបង់ប្រាក់រួចហើយ សូមចុចប៊ូតុង <b>📞 ទាក់ទង Admin</b> ខាងក្រោម រួចផ្ញើរូបភាពវិក្កយបត្រ ដើម្បីឱ្យ Admin បើក VIP ជូនភ្លាមៗ!`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')],
+            [Markup.button.callback('🔄 សាកល្បងពិនិត្យម្ដងទៀត', `verify_pay:${orderId}`)],
+          ]),
+        }
+      );
     } else {
       await ctx.reply(
         `⏳ <b>ប្រព័ន្ធមិនទាន់ទទួលបានការទូទាត់នៅឡើយទេ!</b>\n\n` +
