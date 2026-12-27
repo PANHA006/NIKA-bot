@@ -385,8 +385,12 @@ export const updateTelegramVideoPosts = async (
       });
       updatedCount += 1;
     } catch (err) {
-      logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, 'Failed to edit post ({post_chatId}/{post_messageId}):');
-      failedCount += 1;
+      if (String(err?.message || '').toLowerCase().includes('message is not modified')) {
+        updatedCount += 1;
+      } else {
+        logger.warn({ post_chatId: post.chatId, post_messageId: post.messageId, error: err.message }, 'Failed to edit post ({post_chatId}/{post_messageId}):');
+        failedCount += 1;
+      }
     }
     if (paceMs > 0) {
       await new Promise((r) => setTimeout(r, paceMs));

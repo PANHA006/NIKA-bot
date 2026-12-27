@@ -45,17 +45,22 @@ describe('F3 — No fake fallback QR when the gateway is unavailable', () => {
 
   it('returns PAYMENT_GATEWAY_UNAVAILABLE when the gateway responds with an error status', async () => {
     let updatedData = null;
+    let capturedHeaders = null;
     prisma.payment.update = async ({ data }) => {
       updatedData = data;
       return { id: 42, ...data };
     };
-    globalThis.fetch = async () => ({ ok: false, status: 502 });
+    globalThis.fetch = async (_url, opts) => {
+      capturedHeaders = opts?.headers;
+      return { ok: false, status: 403, text: async () => 'Forbidden by WAF' };
+    };
 
     const result = await createPaymentInvoice({ userId: 7, planType: 'LIFETIME', amount: 5 });
 
     assert.equal(result.success, false);
     assert.equal(result.errorCode, 'PAYMENT_GATEWAY_UNAVAILABLE');
     assert.deepEqual(updatedData, { status: 'FAILED' });
+    assert.ok(capturedHeaders?.['User-Agent']);
   });
 
   it('never calls api.qrserver.com as a fallback', async () => {

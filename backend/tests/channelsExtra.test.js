@@ -275,6 +275,28 @@ describe('Extra Channels (NIKA sevice & NIKA free)', () => {
       ]);
     });
 
+    it('treats "message is not modified" as success when editing video posts', async () => {
+      const mockTelegram = {
+        editMessageCaption: async () => {
+          throw new Error('400: Bad Request: message is not modified: specified new message content and reply markup are exactly the same');
+        },
+      };
+
+      const res = await updateTelegramVideoPosts(
+        {
+          sentPosts: [{ chatId: '-100111', messageId: 101, method: 'document' }],
+          videoTitle: 'Same Title',
+          videoThumbnail: 'https://example.com/v.jpg',
+          description: 'Same Desc',
+          mediaChanged: false,
+        },
+        mockTelegram
+      );
+
+      assert.equal(res.updatedCount, 1);
+      assert.equal(res.failedCount, 0);
+    });
+
     it('deletes episode comments from Telegram discussion groups when deleting video or EP', async () => {
       const deleted = [];
       const mockTelegram = {

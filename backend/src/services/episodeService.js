@@ -364,11 +364,24 @@ const postPendingEpisodesToDiscussionInternal = async (
   let postedCount = 0;
   let skippedCount = 0;
   let failedCount = 0;
+  const deadThreadKeys = new Set();
+  let currentSentPosts = sentPosts;
+
+  const isReplyTargetMissingError = (err) => {
+    const msg = String(err?.message || err?.response?.description || '').toLowerCase();
+    return msg.includes('message to be replied not found') || msg.includes('reply message not found');
+  };
 
   for (const ep of video.episodes) {
     let existingComments = Array.isArray(ep.postedComments) ? [...ep.postedComments] : [];
 
     for (const target of targetThreads) {
+      const threadKey = `${target.thread.discussionChatId}:${target.thread.discussionMessageId}`;
+      if (deadThreadKeys.has(threadKey)) {
+        skippedCount += 1;
+        continue;
+      }
+
       if (Number(ep.episodeNumber) > target.maxEpisodes) {
         skippedCount += 1;
         continue;
@@ -449,7 +462,9 @@ const postPendingEpisodesToDiscussionInternal = async (
               telegram.sendDocument(target.thread.discussionChatId, ep.telegramFileId, sendOptions)
             );
           } catch (docErr) {
-            if (typeof telegram.sendVideo !== 'function') throw docErr;
+            if (isReplyTargetMissingError(docErr) || typeof telegram.sendVideo !== 'function') {
+              throw docErr;
+            }
           }
         }
         return await withTelegramRetry(() =>
@@ -470,6 +485,9 @@ const postPendingEpisodesToDiscussionInternal = async (
               )
             );
           } catch (primaryErr) {
+            if (isReplyTargetMissingError(primaryErr)) {
+              throw primaryErr;
+            }
             const hasBackupFallback =
               target.role !== 'STORAGE' &&
               target.role !== 'BACKUP' &&
@@ -530,7 +548,49 @@ const postPendingEpisodesToDiscussionInternal = async (
         if (delayMs > 0) await sleep(delayMs);
       } catch (error) {
         failedCount += 1;
-        logger.warn({ episodeNumber: ep.episodeNumber, role: target.role, discussionChatId: target.thread.discussionChatId, error: error.message }, 'Could not post EP comment');
+        if (isReplyTargetMissingError(error)) {
+          deadThreadKeys.add(threadKey);
+          logger.warn(
+            {
+              episodeNumber: ep.episodeNumber,
+              role: target.role,
+              discussionChatId: target.thread.discussionChatId,
+              discussionMessageId: target.thread.discussionMessageId,
+              error: error.message,
+            },
+            'Discussion thread message not found — unlinking stale thread'
+          );
+          currentSentPosts = currentSentPosts.map((p) => {
+            if (
+              String(p?.discussionChatId) === String(target.thread.discussionChatId) &&
+              Number(p?.discussionMessageId) === Number(target.thread.discussionMessageId)
+            ) {
+              const cleaned = { ...p };
+              delete cleaned.discussionChatId;
+              delete cleaned.discussionMessageId;
+              return cleaned;
+            }
+            return p;
+          });
+          if (typeof prisma.videoThumbnail?.update === 'function') {
+            await prisma.videoThumbnail
+              .update({
+                where: { id: video.id },
+                data: { sentPosts: currentSentPosts },
+              })
+              .catch(() => {});
+          }
+        } else {
+          logger.warn(
+            {
+              episodeNumber: ep.episodeNumber,
+              role: target.role,
+              discussionChatId: target.thread.discussionChatId,
+              error: error.message,
+            },
+            'Could not post EP comment'
+          );
+        }
       }
     }
   }

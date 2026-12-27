@@ -888,4 +888,74 @@ describe('Video Episodes & Storage Channel', () => {
     assert.equal(res.postedCount, 2);
     assert.deepEqual(postedChats, ['-1002229', '-1003339']);
   });
+
+  it('stops retrying and unlinks stale thread when reply target is not found', async () => {
+    let savedSentPosts = null;
+    prisma.videoThumbnail = {
+      findUnique: async () => ({
+        id: 23,
+        videoTitle: 'Stale Thread Drama',
+        sentPosts: [
+          {
+            chatId: '-100444',
+            messageId: 40,
+            role: 'FREE',
+            discussionChatId: '-1004449',
+            discussionMessageId: 41,
+          },
+        ],
+        episodes: [
+          {
+            id: 92,
+            episodeNumber: 1,
+            title: 'ភាគ 1',
+            storageChannelId: '-1005947069889',
+            storageMessageId: 101,
+            backupChannelId: '-100777',
+            backupMessageId: 201,
+            telegramFileId: 'FILE_ID_1',
+            postedComments: [],
+          },
+          {
+            id: 93,
+            episodeNumber: 2,
+            title: 'ភាគ 2',
+            storageChannelId: '-1005947069889',
+            storageMessageId: 102,
+            postedComments: [],
+          },
+        ],
+      }),
+      update: async ({ data }) => {
+        savedSentPosts = data.sentPosts;
+        return { id: 23, ...data };
+      },
+    };
+    prisma.videoEpisode = { update: async (args) => args };
+
+    let copyAttempts = 0;
+    let docAttempts = 0;
+    const res = await postPendingEpisodesToDiscussion(
+      23,
+      {
+        copyMessage: async () => {
+          copyAttempts += 1;
+          throw new Error('400: Bad Request: message to be replied not found');
+        },
+        sendDocument: async () => {
+          docAttempts += 1;
+          return { message_id: 999 };
+        },
+      },
+      { delayMs: 0 }
+    );
+
+    assert.equal(copyAttempts, 1);
+    assert.equal(docAttempts, 0);
+    assert.equal(res.failedCount, 1);
+    assert.equal(res.skippedCount, 1);
+    assert.ok(Array.isArray(savedSentPosts));
+    assert.equal(savedSentPosts[0].discussionChatId, undefined);
+    assert.equal(savedSentPosts[0].discussionMessageId, undefined);
+  });
 });

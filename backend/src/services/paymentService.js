@@ -142,12 +142,18 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
     const gateway = getGatewaySettingsSync();
     try {
       logger.info({ orderId, amount }, 'Creating KHQR via gateway');
+      const headers = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'NikaTelegramBot/1.0 (+https://t.me)',
+      };
+      if (process.env.PAYMENT_GATEWAY_API_KEY) {
+        headers['X-API-Key'] = process.env.PAYMENT_GATEWAY_API_KEY;
+        headers.Authorization = `Bearer ${process.env.PAYMENT_GATEWAY_API_KEY}`;
+      }
       const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
+        headers,
         signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           accountId: gateway.accountId,
@@ -167,7 +173,14 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
         deeplink = data.deeplink;
         logger.info({ md5, hasDeeplink: Boolean(deeplink) }, 'Gateway KHQR created');
       } else {
-        logger.warn({ response_status: response.status }, 'Gateway API returned HTTP {response_status}');
+        const responseBody =
+          typeof response.text === 'function'
+            ? (await response.text().catch(() => '')).slice(0, 300)
+            : '';
+        logger.warn(
+          { response_status: response.status, response_body: responseBody || undefined },
+          'Gateway API returned HTTP {response_status}'
+        );
       }
     } catch (apiErr) {
       logger.warn({ apiErr_message: apiErr.message }, 'Could not reach gateway API directly:');
