@@ -1,4 +1,6 @@
 import { Markup } from 'telegraf';
+import { BakongKHQR, khqrData, IndividualInfo } from 'bakong-khqr';
+import QRCode from 'qrcode';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
 import { sendInviteLinkToUser } from './channelService.js';
@@ -10,13 +12,33 @@ import { withTelegramRetry } from '../utils/telegramRetry.js';
 import { calculateSubscriptionOutcome } from '../domain/payment/subscriptionPolicy.js';
 import { BASE_PRICES, formatUsdShort } from '../config/pricing.js';
 import { getGatewaySettingsSync } from './supportSettingsService.js';
+import { bakongTokenPool, maskBakongToken } from './bakongTokenPool.js';
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
+const DEFAULT_BAKONG_API_URL = 'https://api-bakong.nbc.gov.kh';
+
+/**
+ * កំណត់ Payment Provider:
+ * - 'bakong_direct': បង្កើត KHQR ក្នុង Server ផ្ទាល់ (bakong-khqr) + ផ្ទៀងផ្ទាត់តាម Bakong Open API
+ * - 'gateway': ហៅទៅ Payment Gateway ខាងក្រៅ (PAYMENT_GATEWAY_URL)
+ */
+export const resolvePaymentProvider = () => {
+  const raw = String(process.env.PAYMENT_PROVIDER || '').trim().toLowerCase();
+  if (raw === 'bakong_direct' || raw === 'bakong') return 'bakong_direct';
+  if (raw === 'gateway') return 'gateway';
+  return bakongTokenPool.hasAnyConfiguredToken() ? 'bakong_direct' : 'gateway';
+};
 
 const qrCooldownByUser = new Map();
 const getQrCooldownMs = () => {
   const raw = Number(process.env.PAYMENT_QR_COOLDOWN_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 30 * 1000;
+};
+
+const bakongVerifyCooldownByOrder = new Map();
+const getBakongVerifyCooldownMs = () => {
+  const raw = Number(process.env.BAKONG_VERIFY_COOLDOWN_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : 5 * 1000;
 };
 
 /**
@@ -138,52 +160,86 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
     let md5 = null;
     let deeplink = null;
 
-    // ២. ហៅ Payment Gateway API ផ្លូវការ (/api/v1/khqr/generate)
+    // ២. បង្កើត KHQR ផ្ទាល់តាម bakong-khqr ឬហៅ Payment Gateway API
     const gateway = getGatewaySettingsSync();
-    try {
-      logger.info({ orderId, amount }, 'Creating KHQR via gateway');
-      const headers = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': 'NikaTelegramBot/1.0 (+https://t.me)',
-      };
-      if (process.env.PAYMENT_GATEWAY_API_KEY) {
-        headers['X-API-Key'] = process.env.PAYMENT_GATEWAY_API_KEY;
-        headers.Authorization = `Bearer ${process.env.PAYMENT_GATEWAY_API_KEY}`;
-      }
-      const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
-        method: 'POST',
-        headers,
-        signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({
-          accountId: gateway.accountId,
-          merchantName: gateway.merchantName,
-          amount: parseFloat(amount),
-          currency: 'USD',
-          billNumber: orderId,
-          storeLabel: gateway.storeLabel,
-        }),
-      });
+    const provider = resolvePaymentProvider();
 
-      if (response.ok) {
-        const data = await response.json();
-        md5 = data.md5;
-        qrImage = data.qrImage || data.qrDataUrl;
-        qrString = data.qrString || data.qr;
-        deeplink = data.deeplink;
-        logger.info({ md5, hasDeeplink: Boolean(deeplink) }, 'Gateway KHQR created');
-      } else {
-        const responseBody =
-          typeof response.text === 'function'
-            ? (await response.text().catch(() => '')).slice(0, 300)
-            : '';
-        logger.warn(
-          { response_status: response.status, response_body: responseBody || undefined },
-          'Gateway API returned HTTP {response_status}'
+    if (provider === 'bakong_direct') {
+      try {
+        logger.info({ orderId, amount, accountId: gateway.accountId }, 'Generating KHQR locally via bakong-khqr');
+        const merchantCity = String(process.env.GATEWAY_MERCHANT_CITY || 'Phnom Penh').trim() || 'Phnom Penh';
+        const individualInfo = new IndividualInfo(
+          gateway.accountId,
+          khqrData.currency.usd,
+          gateway.merchantName || 'NIKA VIP',
+          merchantCity,
+          {
+            currency: khqrData.currency.usd,
+            amount: parseFloat(amount),
+            billNumber: orderId,
+            storeLabel: gateway.storeLabel,
+          }
         );
+        const khqr = new BakongKHQR();
+        const khqrRes = khqr.generateIndividual(individualInfo);
+
+        if (khqrRes?.status?.code === 0 && khqrRes?.data?.qr) {
+          qrString = khqrRes.data.qr;
+          md5 = khqrRes.data.md5;
+          qrImage = await QRCode.toDataURL(qrString, { width: 380, margin: 1 });
+          logger.info({ md5, orderId }, 'Local Bakong KHQR generated');
+        } else {
+          logger.warn({ status: khqrRes?.status, orderId }, 'bakong-khqr failed to generate QR');
+        }
+      } catch (khqrErr) {
+        logger.warn({ error: khqrErr.message, orderId }, 'Error generating local Bakong KHQR:');
       }
-    } catch (apiErr) {
-      logger.warn({ apiErr_message: apiErr.message }, 'Could not reach gateway API directly:');
+    } else {
+      try {
+        logger.info({ orderId, amount }, 'Creating KHQR via gateway');
+        const headers = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'NikaTelegramBot/1.0 (+https://t.me)',
+        };
+        if (process.env.PAYMENT_GATEWAY_API_KEY) {
+          headers['X-API-Key'] = process.env.PAYMENT_GATEWAY_API_KEY;
+          headers.Authorization = `Bearer ${process.env.PAYMENT_GATEWAY_API_KEY}`;
+        }
+        const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/khqr/generate`, {
+          method: 'POST',
+          headers,
+          signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({
+            accountId: gateway.accountId,
+            merchantName: gateway.merchantName,
+            amount: parseFloat(amount),
+            currency: 'USD',
+            billNumber: orderId,
+            storeLabel: gateway.storeLabel,
+          }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          md5 = data.md5;
+          qrImage = data.qrImage || data.qrDataUrl;
+          qrString = data.qrString || data.qr;
+          deeplink = data.deeplink;
+          logger.info({ md5, hasDeeplink: Boolean(deeplink) }, 'Gateway KHQR created');
+        } else {
+          const responseBody =
+            typeof response.text === 'function'
+              ? (await response.text().catch(() => '')).slice(0, 300)
+              : '';
+          logger.warn(
+            { response_status: response.status, response_body: responseBody || undefined },
+            'Gateway API returned HTTP {response_status}'
+          );
+        }
+      } catch (apiErr) {
+        logger.warn({ apiErr_message: apiErr.message }, 'Could not reach gateway API directly:');
+      }
     }
 
     // ❌ បើ Gateway មិនផ្ដល់ QR ពិត ➜ បដិសេធ (ហាមបង្កើត QR ក្លែងក្លាយដែលស្កេនមិនបាន)
@@ -257,27 +313,122 @@ export const checkGatewayPaymentStatus = async (orderId) => {
 
     let isPaid = false;
     const md5 = payment.transactionRef;
+    const provider = resolvePaymentProvider();
 
-    // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
     if (md5 && !md5.startsWith('TXN-')) {
-      try {
-        logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
-        const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`, {
-          signal: AbortSignal.timeout(8000),
-        });
-        
-        if (response.ok) {
-          const status = await response.json();
-          // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
-          if (status.responseCode === 0) {
-            isPaid = true;
-            logger.info({ md5 }, 'Payment verified on NBC ledger (MD5: {md5})');
+      if (provider === 'bakong_direct') {
+        const bakongBaseUrl = String(process.env.BAKONG_API_URL || DEFAULT_BAKONG_API_URL).replace(/\/+$/, '');
+        if (!bakongTokenPool.hasAnyConfiguredToken()) {
+          logger.warn({ orderId }, 'BAKONG_API_TOKEN(S) not configured — cannot verify transaction via Bakong Open API');
+        } else {
+          const verifyCooldownMs = getBakongVerifyCooldownMs();
+          const lastCheckedAt = bakongVerifyCooldownByOrder.get(orderId) || 0;
+          if (verifyCooldownMs > 0 && Date.now() - lastCheckedAt < verifyCooldownMs) {
+            logger.info({ orderId }, 'Skipping duplicate Bakong verify call within cooldown');
           } else {
-            logger.info({ statusMessage: status.responseMessage || 'Pending transfer' }, 'Payment status');
+            bakongVerifyCooldownByOrder.set(orderId, Date.now());
+            const triedTokens = new Set();
+
+            for (;;) {
+              const token = bakongTokenPool.acquireToken(triedTokens);
+              if (!token) {
+                if (triedTokens.size === 0) {
+                  logger.error({ orderId }, 'No active Bakong API tokens available (all expired, rate-limited, or disabled)');
+                }
+                break;
+              }
+              triedTokens.add(token);
+
+              try {
+                logger.info(
+                  { md5, orderId, token: maskBakongToken(token) },
+                  'Checking NBC ledger via Bakong Open API (/v1/check_transaction_by_md5)...'
+                );
+                const response = await fetch(`${bakongBaseUrl}/v1/check_transaction_by_md5`, {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                  },
+                  body: JSON.stringify({ md5 }),
+                  signal: AbortSignal.timeout(8000),
+                });
+
+                if (response.status === 429) {
+                  bakongTokenPool.markRateLimited(token);
+                  logger.warn({ orderId, token: maskBakongToken(token) }, 'Bakong API token rate-limited (429) — rotating to next token');
+                  continue;
+                }
+
+                if (response.status === 401 || response.status === 403) {
+                  bakongTokenPool.markInvalid(token);
+                  logger.warn(
+                    { response_status: response.status, orderId, token: maskBakongToken(token) },
+                    'Bakong API token rejected — disabling and rotating to next token'
+                  );
+                  continue;
+                }
+
+                if (response.ok) {
+                  const status = await response.json();
+                  const code = status?.responseCode ?? status?.errorCode;
+                  if (Number(code) === 0 && status?.data) {
+                    const paidAmount = status.data.amount !== undefined ? Number(status.data.amount) : null;
+                    const expectedAmount = Number(payment.amount);
+                    const paidCurrency = String(status.data.currency || payment.currency || 'USD').toUpperCase();
+                    const expectedCurrency = String(payment.currency || 'USD').toUpperCase();
+
+                    if (
+                      paidAmount !== null &&
+                      (!Number.isFinite(paidAmount) ||
+                        Math.abs(paidAmount - expectedAmount) > 0.009 ||
+                        paidCurrency !== expectedCurrency)
+                    ) {
+                      logger.warn(
+                        { orderId, md5, paidAmount, expectedAmount, paidCurrency, expectedCurrency },
+                        'Bakong amount/currency mismatch — ignoring payment'
+                      );
+                    } else {
+                      isPaid = true;
+                      bakongVerifyCooldownByOrder.delete(orderId);
+                      logger.info({ md5, orderId, token: maskBakongToken(token) }, 'Payment verified via Bakong Open API (MD5: {md5})');
+                    }
+                  } else {
+                    logger.info({ statusMessage: status?.responseMessage || status?.message || 'Pending transfer' }, 'Bakong payment status');
+                  }
+                } else {
+                  logger.warn({ response_status: response.status, orderId }, 'Bakong Open API returned HTTP {response_status}');
+                }
+                break;
+              } catch (err) {
+                logger.warn({ error: err.message, orderId, token: maskBakongToken(token) }, 'Could not check Bakong Open API:');
+                break;
+              }
+            }
           }
         }
-      } catch (err) {
-        logger.warn({ error: err.message }, 'Could not check gateway API:');
+      } else {
+        // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
+        try {
+          logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
+          const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`, {
+            signal: AbortSignal.timeout(8000),
+          });
+
+          if (response.ok) {
+            const status = await response.json();
+            // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
+            if (status.responseCode === 0) {
+              isPaid = true;
+              logger.info({ md5 }, 'Payment verified on NBC ledger (MD5: {md5})');
+            } else {
+              logger.info({ statusMessage: status.responseMessage || 'Pending transfer' }, 'Payment status');
+            }
+          }
+        } catch (err) {
+          logger.warn({ error: err.message }, 'Could not check gateway API:');
+        }
       }
     }
 
@@ -955,4 +1106,70 @@ export const cleanupExpiredPayments = async ({
   }
 
   return { expiredCount, deletedCount };
+};
+
+let isPollingBakong = false;
+
+/**
+ * ពិនិត្យវិក្កយបត្រ PENDING ដោយស្វ័យប្រវត្តិតាម Bakong Open API (សម្រាប់ PAYMENT_PROVIDER=bakong_direct)
+ * ដើម្បី Activate VIP ភ្លាមៗក្រោយអតិថិជនស្កេនបង់ប្រាក់ ទោះមិនចុចប៊ូតុងពិនិត្យក៏ដោយ។
+ */
+export const pollPendingBakongPayments = async ({ fulfillOrder } = {}) => {
+  if (resolvePaymentProvider() !== 'bakong_direct') {
+    return { checkedCount: 0, activatedCount: 0 };
+  }
+  if (!bakongTokenPool.hasAnyConfiguredToken()) {
+    return { checkedCount: 0, activatedCount: 0 };
+  }
+  if (isPollingBakong) {
+    return { checkedCount: 0, activatedCount: 0, skipped: true };
+  }
+
+  isPollingBakong = true;
+  let checkedCount = 0;
+  let activatedCount = 0;
+
+  try {
+    const configuredMin = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES);
+    const timeoutMin = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 15;
+    const cutoff = new Date(Date.now() - timeoutMin * 60 * 1000);
+
+    const pendingOrders = await prisma.payment.findMany({
+      where: {
+        status: 'PENDING',
+        createdAt: { gt: cutoff },
+        transactionRef: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 25,
+    });
+
+    for (const order of pendingOrders) {
+      if (!order?.transactionRef || String(order.transactionRef).startsWith('TXN-')) continue;
+      checkedCount += 1;
+
+      const status = await checkGatewayPaymentStatus(order.orderId);
+      if (status?.paid) {
+        const activated = await activateSubscription(order.orderId, order.transactionRef);
+        if (activated?.success && !activated?.alreadyProcessed) {
+          activatedCount += 1;
+          if (typeof fulfillOrder === 'function') {
+            await fulfillOrder({
+              payment: activated.payment,
+              invite: activated.invite,
+              isExtension: activated.isExtension,
+            }).catch((err) =>
+              logger.warn({ orderId: order.orderId, error: err.message }, 'Bakong auto-poll fulfillOrder error:')
+            );
+          }
+        }
+      }
+    }
+  } catch (error) {
+    logger.warn({ error: error.message }, 'Error polling pending Bakong payments:');
+  } finally {
+    isPollingBakong = false;
+  }
+
+  return { checkedCount, activatedCount };
 };

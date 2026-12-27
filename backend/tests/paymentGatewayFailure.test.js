@@ -12,8 +12,10 @@ import { createSelectPlanHandler } from '../src/handlers/commands/payment.js';
 describe('F3 — No fake fallback QR when the gateway is unavailable', () => {
   const originalPayment = prisma.payment;
   const originalFetch = globalThis.fetch;
+  const originalProvider = process.env.PAYMENT_PROVIDER;
 
   beforeEach(() => {
+    process.env.PAYMENT_PROVIDER = 'gateway';
     prisma.payment = {
       create: async ({ data }) => ({ id: 42, ...data }),
       update: async ({ data }) => ({ id: 42, ...data }),
@@ -23,6 +25,8 @@ describe('F3 — No fake fallback QR when the gateway is unavailable', () => {
   afterEach(() => {
     prisma.payment = originalPayment;
     globalThis.fetch = originalFetch;
+    if (originalProvider === undefined) delete process.env.PAYMENT_PROVIDER;
+    else process.env.PAYMENT_PROVIDER = originalProvider;
   });
 
   it('returns PAYMENT_GATEWAY_UNAVAILABLE and marks the payment FAILED on network error', async () => {

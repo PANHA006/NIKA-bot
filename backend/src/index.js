@@ -14,8 +14,16 @@ import {
   cleanupExpiredPayments,
   expireFreeTrials,
   expireSubscriptions,
+  pollPendingBakongPayments,
   purgeNonVipMembersFromVipChats,
+  resolvePaymentProvider,
 } from './services/paymentService.js';
+import { createFulfillActivatedPaymentUseCase } from './application/use-cases/fulfillActivatedPayment.js';
+import {
+  prismaPaymentUserRepository,
+  prismaUserStateStore,
+} from './infrastructure/persistence/prisma/paymentRepository.js';
+import { telegramPaymentNotifier } from './infrastructure/telegram/telegramPaymentNotifier.js';
 import { createVipChatMemberGuard } from './handlers/vipChatGuard.js';
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { loadSupportSettingsFromDb } from './services/supportSettingsService.js';
@@ -254,6 +262,25 @@ const launchBot = async () => {
       cleanupExpiredPayments();
     }, 60 * 1000);
     cleanupTimer.unref();
+
+    // 💳 ពិនិត្យការបង់ប្រាក់ Bakong KHQR (Default = 0 គឺប្រើប៊ូតុង "✅ ពិនិត្យការបង់ប្រាក់" ដើម្បីសន្សំ Quota 100 req/day)
+    if (resolvePaymentProvider() === 'bakong_direct') {
+      const pollIntervalSec = Number(process.env.BAKONG_POLL_INTERVAL_SECONDS || 0);
+      if (Number.isFinite(pollIntervalSec) && pollIntervalSec > 0) {
+        const fulfillBakongPayment = createFulfillActivatedPaymentUseCase({
+          userRepo: prismaPaymentUserRepository,
+          stateStore: prismaUserStateStore,
+          notifier: telegramPaymentNotifier,
+        });
+        const bakongPollTimer = setInterval(() => {
+          pollPendingBakongPayments({ fulfillOrder: fulfillBakongPayment }).catch(() => {});
+        }, Math.max(10, pollIntervalSec) * 1000);
+        bakongPollTimer.unref();
+        logger.info({ pollIntervalSec }, 'Bakong Direct auto-polling enabled');
+      } else {
+        logger.info('Bakong Direct enabled in manual-verify mode (auto-polling disabled to save 100 req/day quota)');
+      }
+    }
 
     // កត់ត្រា Subscription ដែលផុតកំណត់ជា EXPIRED រៀងរាល់ ១ ម៉ោង (ដើម្បីឱ្យស្ថិតិ VIP ត្រឹមត្រូវ)
     await expireSubscriptions();
