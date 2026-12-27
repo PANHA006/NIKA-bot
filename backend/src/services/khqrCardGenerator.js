@@ -6,6 +6,8 @@ import { logger } from '../utils/logger.js';
 const CANDIDATE_FONT_PATHS = [
   'C:\\Windows\\Fonts\\arial.ttf',
   'C:\\Windows\\Fonts\\segoeui.ttf',
+  '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
+  '/usr/share/fonts/dejavu/DejaVuSans.ttf',
   '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
   '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
   '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -82,18 +84,18 @@ export const generateKhqrCardBuffer = ({
 
   <!-- KHQR Logo Text in Header -->
   <g transform="translate(180, 42)">
-    <text x="80" y="38" text-anchor="middle" font-family="Arial, sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" letter-spacing="4">
+    <text x="80" y="38" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" font-weight="900" fill="#FFFFFF" letter-spacing="4">
       KHQR
     </text>
   </g>
 
   <!-- Merchant Name -->
-  <text x="50" y="172" font-family="Arial, sans-serif" font-size="20" font-weight="600" fill="#374151">
+  <text x="50" y="172" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="600" fill="#374151">
     ${safeMerchantName}
   </text>
 
   <!-- Amount -->
-  <text x="50" y="222" font-family="Arial, sans-serif" font-size="36" font-weight="800" fill="#111827">
+  <text x="50" y="222" font-family="DejaVu Sans, Arial, sans-serif" font-size="36" font-weight="800" fill="#111827">
     $ ${formattedAmount}
   </text>
 
@@ -106,13 +108,13 @@ export const generateKhqrCardBuffer = ({
   <!-- Center Bakong Emblem Badge -->
   <g transform="translate(260, 468)">
     <circle cx="0" cy="0" r="28" fill="#D0021B" stroke="#FFFFFF" stroke-width="3.5" />
-    <text x="0" y="9" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF">
+    <text x="0" y="9" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" font-weight="900" fill="#FFFFFF">
       $
     </text>
   </g>
 
   <!-- Reference / Bill Number at Bottom -->
-  <text x="260" y="705" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#9CA3AF" letter-spacing="0.5">
+  <text x="260" y="705" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="500" fill="#9CA3AF" letter-spacing="0.5">
     Ref: ${safeBillNumber}
   </text>
 </svg>

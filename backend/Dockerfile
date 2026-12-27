@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
-# ដំឡើង OpenSSL និង postgresql-client (pg_dump សម្រាប់ On-Demand Backup)
-RUN apk add --no-cache openssl postgresql-client
+# ដំឡើង OpenSSL, postgresql-client (pg_dump សម្រាប់ On-Demand Backup) និង font-dejavu សម្រាប់ KHQR Card
+RUN apk add --no-cache openssl postgresql-client font-dejavu
 
 WORKDIR /app
 
