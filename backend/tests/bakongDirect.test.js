@@ -24,6 +24,7 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     GATEWAY_MERCHANT_NAME: process.env.GATEWAY_MERCHANT_NAME,
     PAYMENT_QR_COOLDOWN_MS: process.env.PAYMENT_QR_COOLDOWN_MS,
     BAKONG_VERIFY_COOLDOWN_MS: process.env.BAKONG_VERIFY_COOLDOWN_MS,
+    BAKONG_FALLBACK_GATEWAY: process.env.BAKONG_FALLBACK_GATEWAY,
   };
 
   beforeEach(() => {
@@ -36,6 +37,7 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     process.env.GATEWAY_MERCHANT_NAME = 'NIKA VIP';
     process.env.PAYMENT_QR_COOLDOWN_MS = '0';
     process.env.BAKONG_VERIFY_COOLDOWN_MS = '5000';
+    delete process.env.BAKONG_FALLBACK_GATEWAY;
   });
 
   afterEach(() => {
@@ -345,5 +347,85 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     assert.match(replies[0].text, /អស់កូតាប្រចាំថ្ងៃ/);
     const buttons = replies[0].extra.reply_markup.inline_keyboard.flat();
     assert.equal(buttons[0].callback_data, 'btn_pay_admin');
+  });
+
+  it('returns serviceUnavailable=true on Bakong 503 and prompts user to contact Admin', async () => {
+    process.env.BAKONG_VERIFY_COOLDOWN_MS = '0';
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 503,
+      headers: new Headers({ server: 'Vercel', 'x-vercel-id': 'sin1::test' }),
+      text: async () => JSON.stringify({ responseCode: 1, responseMessage: 'Service is currently unavailable' }),
+    });
+
+    prisma.payment = {
+      findUnique: async () => ({
+        id: 16,
+        orderId: 'INV-503-1',
+        amount: '1.00',
+        currency: 'USD',
+        status: 'PENDING',
+        transactionRef: 'ea25c4cac4f145a4c1301c59c7ec3651',
+        user: { id: 1, telegramId: '12345' },
+      }),
+    };
+
+    const status = await checkGatewayPaymentStatus('INV-503-1');
+    assert.equal(status.paid, false);
+    assert.equal(status.serviceUnavailable, true);
+
+    const replies = [];
+    const handler = createVerifyPaymentHandler({
+      checkStatus: async () => status,
+    });
+
+    await handler({
+      callbackQuery: { data: 'verify_pay:INV-503-1' },
+      answerCbQuery: async () => {},
+      reply: async (text, extra) => replies.push({ text, extra }),
+    });
+
+    assert.equal(replies.length, 1);
+    assert.match(replies[0].text, /ការតភ្ជាប់ទៅកាន់ប្រព័ន្ធផ្ទៀងផ្ទាត់កំពុងមានបញ្ហាបណ្ដោះអាសន្ន/);
+    const buttons = replies[0].extra.reply_markup.inline_keyboard.flat();
+    assert.equal(buttons[0].callback_data, 'verify_pay:INV-503-1');
+    assert.equal(buttons[1].callback_data, 'btn_pay_admin');
+  });
+
+  it('falls back to external gateway when Bakong returns 503 and BAKONG_FALLBACK_GATEWAY=true', async () => {
+    process.env.BAKONG_VERIFY_COOLDOWN_MS = '0';
+    process.env.BAKONG_FALLBACK_GATEWAY = 'true';
+
+    const calledUrls = [];
+    globalThis.fetch = async (url) => {
+      const urlStr = String(url);
+      calledUrls.push(urlStr);
+      if (urlStr.includes('/v1/check_transaction_by_md5')) {
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ responseCode: 0 }),
+      };
+    };
+
+    prisma.payment = {
+      findUnique: async () => ({
+        id: 17,
+        orderId: 'INV-FALLBACK-1',
+        amount: '1.00',
+        currency: 'USD',
+        status: 'PENDING',
+        transactionRef: 'ea25c4cac4f145a4c1301c59c7ec3651',
+        user: { id: 1, telegramId: '12345' },
+      }),
+    };
+
+    const status = await checkGatewayPaymentStatus('INV-FALLBACK-1');
+    assert.equal(status.paid, true);
+    assert.equal(status.serviceUnavailable, undefined);
+    assert.equal(calledUrls.length, 2);
+    assert.ok(calledUrls[1].includes('/api/v1/check/ea25c4cac4f145a4c1301c59c7ec3651'));
   });
 });

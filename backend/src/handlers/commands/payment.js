@@ -448,6 +448,22 @@ export const createVerifyPaymentHandler = ({
           ]),
         }
       );
+    } else if (checkResult.serviceUnavailable) {
+      await ctx.reply(
+        `⚠️ <b>ការតភ្ជាប់ទៅកាន់ប្រព័ន្ធផ្ទៀងផ្ទាត់កំពុងមានបញ្ហាបណ្ដោះអាសន្ន។</b>\n\n` +
+        `<blockquote>` +
+        `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${escapeHtml(orderId)}</code>\n` +
+        `⚡ <b>ស្ថានភាព:</b> ⏳ កំពុងរង់ចាំការផ្ទៀងផ្ទាត់` +
+        `</blockquote>\n\n` +
+        `👉 សូមរង់ចាំបន្តិច រួចចុច <b>✅ ពិនិត្យការបង់ប្រាក់</b> ម្ដងទៀត (ប្រសិនបើបានកាត់ទឹកប្រាក់ហើយ សូមរក្សាវិក្កយបត្រទុកដើម្បីផ្ទៀងផ្ទាត់)។`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('🔄 ពិនិត្យការទូទាត់ម្ដងទៀត', `verify_pay:${orderId}`)],
+            [Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')],
+          ]),
+        }
+      );
     } else {
         await ctx.reply(
           `⚠️ ការទូទាត់ត្រូវបានរកឃើញ ប៉ុន្តែមិនអាចបើកសិទ្ធិ VIP ដោយស្វ័យប្រវត្តិបានទេ (${escapeHtml(activateResult.error || 'សូមទាក់ទង Admin')})។\nលេខវិក្កយបត្រ៖ <code>${escapeHtml(orderId)}</code>`,
@@ -467,6 +483,22 @@ export const createVerifyPaymentHandler = ({
           ...Markup.inlineKeyboard([
             [Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')],
             [Markup.button.callback('🔄 សាកល្បងពិនិត្យម្ដងទៀត', `verify_pay:${orderId}`)],
+          ]),
+        }
+      );
+    } else if (checkResult.serviceUnavailable) {
+      await ctx.reply(
+        `⚠️ <b>ការតភ្ជាប់ទៅកាន់ប្រព័ន្ធផ្ទៀងផ្ទាត់កំពុងមានបញ្ហាបណ្ដោះអាសន្ន។</b>\n\n` +
+        `<blockquote>` +
+        `🔢 <b>លេខវិក្កយបត្រ:</b> <code>${escapeHtml(orderId)}</code>\n` +
+        `⚡ <b>ស្ថានភាព:</b> ⏳ កំពុងរង់ចាំការផ្ទៀងផ្ទាត់` +
+        `</blockquote>\n\n` +
+        `👉 សូមរង់ចាំបន្តិច រួចចុច <b>✅ ពិនិត្យការបង់ប្រាក់</b> ម្ដងទៀត (ប្រសិនបើបានកាត់ទឹកប្រាក់ហើយ សូមរក្សាវិក្កយបត្រទុកដើម្បីផ្ទៀងផ្ទាត់)។`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [Markup.button.callback('🔄 ពិនិត្យការទូទាត់ម្ដងទៀត', `verify_pay:${orderId}`)],
+            [Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')],
           ]),
         }
       );

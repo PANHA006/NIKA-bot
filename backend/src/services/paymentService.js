@@ -43,6 +43,7 @@ const getBakongVerifyCooldownMs = () => {
 
 let lastQuotaExhaustedAlertAt = 0;
 const notifyAdminQuotaExhausted = async (orderId) => {
+  if (process.env.NODE_ENV === 'test' || Boolean(process.env.NODE_TEST_CONTEXT)) return;
   const now = Date.now();
   if (now - lastQuotaExhaustedAlertAt < 60 * 60 * 1000) return;
   lastQuotaExhaustedAlertAt = now;
@@ -311,11 +312,38 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
   }
 };
 
+const checkViaExternalGateway = async (md5) => {
+  try {
+    logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
+    const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'NikaTelegramBot/1.0 (+https://t.me)',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (response.ok) {
+      const status = await response.json();
+      if (status.responseCode === 0) {
+        logger.info({ md5 }, 'Payment verified on NBC ledger via gateway (MD5: {md5})');
+        return true;
+      }
+      logger.info({ statusMessage: status.responseMessage || 'Pending transfer' }, 'Gateway payment status');
+    } else {
+      logger.warn({ response_status: response.status, md5 }, 'Gateway check API returned HTTP {response_status}');
+    }
+  } catch (err) {
+    logger.warn({ error: err.message }, 'Could not check gateway API:');
+  }
+  return false;
+};
+
 /**
  * ពិនិត្យមើលស្ថានភាពការទូទាត់ប្រាក់ពី Gateway API (Poll Settlement State)
  * Endpoint: GET /api/v1/check/:md5
  * @param {string} orderId
- * @returns {Promise<{ success: boolean, paid: boolean, status: string, transactionRef?: string, payment?: object, error?: string }>}
+ * @returns {Promise<{ success: boolean, paid: boolean, status: string, transactionRef?: string, payment?: object, quotaExhausted?: boolean, serviceUnavailable?: boolean, error?: string }>}
  */
 export const checkGatewayPaymentStatus = async (orderId) => {
   try {
@@ -334,6 +362,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
 
     let isPaid = false;
     let quotaExhausted = false;
+    let serviceUnavailable = false;
     const md5 = payment.transactionRef;
     const provider = resolvePaymentProvider();
 
@@ -420,37 +449,58 @@ export const checkGatewayPaymentStatus = async (orderId) => {
                     logger.info({ statusMessage: status?.responseMessage || status?.message || 'Pending transfer' }, 'Bakong payment status');
                   }
                 } else {
-                  logger.warn({ response_status: response.status, orderId }, 'Bakong Open API returned HTTP {response_status}');
+                  if (response.status >= 500) serviceUnavailable = true;
+                  const upstreamServer =
+                    typeof response.headers?.get === 'function'
+                      ? response.headers.get('server') || undefined
+                      : undefined;
+                  const upstreamVia =
+                    typeof response.headers?.get === 'function'
+                      ? response.headers.get('via') ||
+                        response.headers.get('x-vercel-id') ||
+                        response.headers.get('cf-ray') ||
+                        undefined
+                      : undefined;
+                  const responseBody =
+                    typeof response.text === 'function'
+                      ? (await response.text().catch(() => '')).slice(0, 300) || undefined
+                      : undefined;
+                  logger.warn(
+                    {
+                      response_status: response.status,
+                      upstream_server: upstreamServer,
+                      upstream_via: upstreamVia,
+                      response_body: responseBody,
+                      orderId,
+                    },
+                    'Bakong Open API returned HTTP {response_status}'
+                  );
                 }
                 break;
               } catch (err) {
+                serviceUnavailable = true;
                 logger.warn({ error: err.message, orderId, token: maskBakongToken(token) }, 'Could not check Bakong Open API:');
                 break;
               }
             }
           }
         }
-      } else {
-        // ហៅពិនិត្យលើ Gateway API ផ្លូវការ (/api/v1/check/:md5)
-        try {
-          logger.info({ md5 }, 'Checking NBC ledger via gateway (/api/v1/check/{md5})...');
-          const response = await fetch(`${GATEWAY_BASE_URL}/api/v1/check/${md5}`, {
-            signal: AbortSignal.timeout(8000),
-          });
 
-          if (response.ok) {
-            const status = await response.json();
-            // responseCode === 0 មានន័យថា Settlement & verified on NBC ledger
-            if (status.responseCode === 0) {
-              isPaid = true;
-              logger.info({ md5 }, 'Payment verified on NBC ledger (MD5: {md5})');
-            } else {
-              logger.info({ statusMessage: status.responseMessage || 'Pending transfer' }, 'Payment status');
-            }
+        if (
+          !isPaid &&
+          (serviceUnavailable || quotaExhausted) &&
+          String(process.env.BAKONG_FALLBACK_GATEWAY || '').toLowerCase() === 'true'
+        ) {
+          logger.info({ orderId, md5 }, 'Falling back to external payment gateway check');
+          const fallbackPaid = await checkViaExternalGateway(md5);
+          if (fallbackPaid) {
+            isPaid = true;
+            serviceUnavailable = false;
+            quotaExhausted = false;
           }
-        } catch (err) {
-          logger.warn({ error: err.message }, 'Could not check gateway API:');
         }
+      } else {
+        isPaid = await checkViaExternalGateway(md5);
       }
     }
 
@@ -459,6 +509,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       paid: isPaid,
       status: isPaid ? 'SUCCESS' : payment.status,
       ...(quotaExhausted ? { quotaExhausted: true } : {}),
+      ...(serviceUnavailable ? { serviceUnavailable: true } : {}),
       payment,
       transactionRef: md5,
     };
