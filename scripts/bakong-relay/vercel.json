@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "regions": ["sin1"],
+  "rewrites": [
+    {
+      "source": "/v1/check_transaction_by_md5",
+      "destination": "/api/v1/check_transaction_by_md5"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/health"
+    }
+  ]
+}
