@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../src/database/prisma.js';
 import {
   checkGatewayPaymentStatus,
+  computeBakongBackoffMs,
   createPaymentInvoice,
   pollPendingBakongPayments,
   resolvePaymentProvider,
@@ -429,5 +430,49 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     assert.equal(status.serviceUnavailable, undefined);
     assert.equal(calledUrls.length, 2);
     assert.ok(calledUrls[1].includes('/api/v1/check/ea25c4cac4f145a4c1301c59c7ec3651'));
+  });
+
+  it('computes exponential backoff with jitter and respects Retry-After on 503', async () => {
+    const d1 = computeBakongBackoffMs(1, null, 5000);
+    const d2 = computeBakongBackoffMs(2, null, 5000);
+    const d3 = computeBakongBackoffMs(3, null, 5000);
+    const dRetryAfter = computeBakongBackoffMs(1, '45', 5000);
+
+    assert.ok(d1 >= 5000 && d1 < 7000);
+    assert.ok(d2 >= 10000 && d2 < 12000);
+    assert.ok(d3 >= 20000 && d3 < 22000);
+    assert.equal(dRetryAfter, 45000);
+
+    process.env.BAKONG_VERIFY_COOLDOWN_MS = '5000';
+    let fetchCount = 0;
+    globalThis.fetch = async () => {
+      fetchCount += 1;
+      return {
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'retry-after': '30', 'x-cache': 'Error from cloudfront' }),
+        text: async () => '{"responseCode":1,"errorCode":20}',
+      };
+    };
+
+    prisma.payment = {
+      findUnique: async () => ({
+        id: 18,
+        orderId: 'INV-BACKOFF-1',
+        amount: '1.00',
+        currency: 'USD',
+        status: 'PENDING',
+        transactionRef: 'ea25c4cac4f145a4c1301c59c7ec3651',
+        user: { id: 1, telegramId: '12345' },
+      }),
+    };
+
+    const first = await checkGatewayPaymentStatus('INV-BACKOFF-1');
+    const second = await checkGatewayPaymentStatus('INV-BACKOFF-1');
+
+    assert.equal(fetchCount, 1);
+    assert.equal(first.serviceUnavailable, true);
+    assert.equal(second.serviceUnavailable, true);
+    assert.ok(second.retryAfterSec >= 25);
   });
 });

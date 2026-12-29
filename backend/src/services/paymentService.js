@@ -35,10 +35,19 @@ const getQrCooldownMs = () => {
   return Number.isFinite(raw) && raw >= 0 ? raw : 30 * 1000;
 };
 
-const bakongVerifyCooldownByOrder = new Map();
+const bakongVerifyStateByOrder = new Map();
 const getBakongVerifyCooldownMs = () => {
   const raw = Number(process.env.BAKONG_VERIFY_COOLDOWN_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 5 * 1000;
+};
+
+export const computeBakongBackoffMs = (consecutiveErrors, retryAfterHeader, baseCooldownMs = 5000) => {
+  if (!Number.isFinite(baseCooldownMs) || baseCooldownMs <= 0) return 0;
+  const expMs = Math.min(60 * 1000, baseCooldownMs * 2 ** Math.max(0, consecutiveErrors - 1));
+  const jitterMs = Math.floor(Math.random() * 2000);
+  const retrySec = Number(retryAfterHeader);
+  const retryAfterMs = Number.isFinite(retrySec) && retrySec > 0 ? Math.min(retrySec * 1000, 120 * 1000) : 0;
+  return Math.max(expMs + jitterMs, retryAfterMs);
 };
 
 let lastQuotaExhaustedAlertAt = 0;
@@ -365,6 +374,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     let isPaid = false;
     let quotaExhausted = false;
     let serviceUnavailable = false;
+    let retryAfterSec;
     const md5 = payment.transactionRef;
     const provider = resolvePaymentProvider();
 
@@ -375,11 +385,19 @@ export const checkGatewayPaymentStatus = async (orderId) => {
           logger.warn({ orderId }, 'BAKONG_API_TOKEN(S) not configured — cannot verify transaction via Bakong Open API');
         } else {
           const verifyCooldownMs = getBakongVerifyCooldownMs();
-          const lastCheckedAt = bakongVerifyCooldownByOrder.get(orderId) || 0;
-          if (verifyCooldownMs > 0 && Date.now() - lastCheckedAt < verifyCooldownMs) {
-            logger.info({ orderId }, 'Skipping duplicate Bakong verify call within cooldown');
+          const prevState = bakongVerifyStateByOrder.get(orderId);
+          if (verifyCooldownMs > 0 && prevState && Date.now() < prevState.nextAllowedAt) {
+            if (prevState.lastServiceUnavailable) {
+              serviceUnavailable = true;
+              retryAfterSec = Math.max(1, Math.ceil((prevState.nextAllowedAt - Date.now()) / 1000));
+            }
+            logger.info({ orderId, retryAfterSec }, 'Skipping duplicate Bakong verify call within backoff window');
           } else {
-            bakongVerifyCooldownByOrder.set(orderId, Date.now());
+            bakongVerifyStateByOrder.set(orderId, {
+              nextAllowedAt: Date.now() + verifyCooldownMs,
+              consecutiveErrors: prevState?.consecutiveErrors || 0,
+              lastServiceUnavailable: false,
+            });
             const triedTokens = new Set();
 
             for (;;) {
@@ -424,6 +442,11 @@ export const checkGatewayPaymentStatus = async (orderId) => {
                 }
 
                 if (response.ok) {
+                  bakongVerifyStateByOrder.set(orderId, {
+                    nextAllowedAt: Date.now() + verifyCooldownMs,
+                    consecutiveErrors: 0,
+                    lastServiceUnavailable: false,
+                  });
                   const status = await response.json();
                   const code = status?.responseCode ?? status?.errorCode;
                   if (Number(code) === 0 && status?.data) {
@@ -444,14 +467,13 @@ export const checkGatewayPaymentStatus = async (orderId) => {
                       );
                     } else {
                       isPaid = true;
-                      bakongVerifyCooldownByOrder.delete(orderId);
+                      bakongVerifyStateByOrder.delete(orderId);
                       logger.info({ md5, orderId, token: maskBakongToken(token) }, 'Payment verified via Bakong Open API (MD5: {md5})');
                     }
                   } else {
                     logger.info({ statusMessage: status?.responseMessage || status?.message || 'Pending transfer' }, 'Bakong payment status');
                   }
                 } else {
-                  if (response.status >= 500) serviceUnavailable = true;
                   const upstreamServer =
                     typeof response.headers?.get === 'function'
                       ? response.headers.get('server') || undefined
@@ -463,15 +485,40 @@ export const checkGatewayPaymentStatus = async (orderId) => {
                         response.headers.get('cf-ray') ||
                         undefined
                       : undefined;
+                  const xCache =
+                    typeof response.headers?.get === 'function'
+                      ? response.headers.get('x-cache') || undefined
+                      : undefined;
+                  const retryAfterHeader =
+                    typeof response.headers?.get === 'function'
+                      ? response.headers.get('retry-after') || undefined
+                      : undefined;
                   const responseBody =
                     typeof response.text === 'function'
                       ? (await response.text().catch(() => '')).slice(0, 300) || undefined
                       : undefined;
+
+                  let backoffMs;
+                  if (response.status >= 500) {
+                    serviceUnavailable = true;
+                    const consecutiveErrors = (prevState?.consecutiveErrors || 0) + 1;
+                    backoffMs = computeBakongBackoffMs(consecutiveErrors, retryAfterHeader, verifyCooldownMs);
+                    bakongVerifyStateByOrder.set(orderId, {
+                      nextAllowedAt: Date.now() + backoffMs,
+                      consecutiveErrors,
+                      lastServiceUnavailable: true,
+                    });
+                    if (backoffMs > 0) retryAfterSec = Math.max(1, Math.ceil(backoffMs / 1000));
+                  }
+
                   logger.warn(
                     {
                       response_status: response.status,
                       upstream_server: upstreamServer,
                       upstream_via: upstreamVia,
+                      x_cache: xCache,
+                      retry_after: retryAfterHeader,
+                      backoff_ms: backoffMs,
                       response_body: responseBody,
                       orderId,
                     },
@@ -481,7 +528,15 @@ export const checkGatewayPaymentStatus = async (orderId) => {
                 break;
               } catch (err) {
                 serviceUnavailable = true;
-                logger.warn({ error: err.message, orderId, token: maskBakongToken(token) }, 'Could not check Bakong Open API:');
+                const consecutiveErrors = (prevState?.consecutiveErrors || 0) + 1;
+                const backoffMs = computeBakongBackoffMs(consecutiveErrors, null, verifyCooldownMs);
+                bakongVerifyStateByOrder.set(orderId, {
+                  nextAllowedAt: Date.now() + backoffMs,
+                  consecutiveErrors,
+                  lastServiceUnavailable: true,
+                });
+                if (backoffMs > 0) retryAfterSec = Math.max(1, Math.ceil(backoffMs / 1000));
+                logger.warn({ error: err.message, backoff_ms: backoffMs, orderId, token: maskBakongToken(token) }, 'Could not check Bakong Open API:');
                 break;
               }
             }
@@ -512,6 +567,7 @@ export const checkGatewayPaymentStatus = async (orderId) => {
       status: isPaid ? 'SUCCESS' : payment.status,
       ...(quotaExhausted ? { quotaExhausted: true } : {}),
       ...(serviceUnavailable ? { serviceUnavailable: true } : {}),
+      ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
       payment,
       transactionRef: md5,
     };
