@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createAdminToken } from '../src/services/authService.js';
-import { isSafeBackupFilename } from '../src/services/backupService.js';
+import { isSafeBackupFilename, sanitizePgDumpUrl } from '../src/services/backupService.js';
 import { createBackupRouter } from '../src/api/routes/backup.js';
 
 const startTempServer = async (router) => {
@@ -26,6 +26,17 @@ describe('Backup & Windows Auto-Sync API', () => {
     assert.equal(isSafeBackupFilename('sub/file.sql.gz'), false);
     assert.equal(isSafeBackupFilename('.env'), false);
     assert.equal(isSafeBackupFilename(''), false);
+  });
+
+  it('strips Prisma schema query param from DATABASE_URL for pg_dump', () => {
+    assert.equal(
+      sanitizePgDumpUrl('postgresql://postgres:secret@postgres:5432/nika_vip_bot_db?schema=public'),
+      'postgresql://postgres:secret@postgres:5432/nika_vip_bot_db'
+    );
+    assert.equal(
+      sanitizePgDumpUrl('postgresql://postgres:secret@postgres:5432/nika_vip_bot_db?schema=public&sslmode=require'),
+      'postgresql://postgres:secret@postgres:5432/nika_vip_bot_db?sslmode=require'
+    );
   });
 
   it('enforces auth / sync-token on latest-meta and download, and creates backups for admin', async () => {

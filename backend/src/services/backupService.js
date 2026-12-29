@@ -99,6 +99,17 @@ const runPgDumpToFile = async ({ cmd, args, tmpPath }) => {
   }
 };
 
+export const sanitizePgDumpUrl = (rawUrl) => {
+  if (!rawUrl) return rawUrl;
+  try {
+    const parsed = new URL(String(rawUrl));
+    parsed.searchParams.delete('schema');
+    return parsed.toString();
+  } catch {
+    return String(rawUrl).replace(/([?&])schema=[^&]*&?/i, (m, sep) => (sep === '?' ? '?' : '')).replace(/\?$/, '');
+  }
+};
+
 export const createDatabaseBackup = async ({
   backupDir = DEFAULT_BACKUP_DIR,
   databaseUrl = process.env.DATABASE_URL,
@@ -122,11 +133,13 @@ export const createDatabaseBackup = async ({
     const finalPath = path.join(backupDir, filename);
     const tmpPath = `${finalPath}.tmp`;
 
+    const pgDumpUrl = sanitizePgDumpUrl(databaseUrl);
+
     try {
       try {
         await runPgDumpToFile({
           cmd: 'pg_dump',
-          args: ['--clean', '--if-exists', '--no-owner', databaseUrl],
+          args: ['--clean', '--if-exists', '--no-owner', pgDumpUrl],
           tmpPath,
         });
       } catch (err) {
