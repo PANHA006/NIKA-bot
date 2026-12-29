@@ -190,9 +190,10 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
       try {
         logger.info({ orderId, amount, accountId: gateway.accountId }, 'Generating KHQR locally via bakong-khqr');
         const merchantCity = String(process.env.GATEWAY_MERCHANT_CITY || 'Phnom Penh').trim() || 'Phnom Penh';
+        const configuredMin = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES);
+        const timeoutMin = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 15;
         const individualInfo = new IndividualInfo(
           gateway.accountId,
-          khqrData.currency.usd,
           gateway.merchantName || 'NIKA VIP',
           merchantCity,
           {
@@ -200,6 +201,7 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
             amount: parseFloat(amount),
             billNumber: orderId,
             storeLabel: gateway.storeLabel,
+            expirationTimestamp: Date.now() + timeoutMin * 60 * 1000,
           }
         );
         const khqr = new BakongKHQR();

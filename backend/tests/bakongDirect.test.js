@@ -92,6 +92,8 @@ describe('Bakong Direct KHQR & Open API Verification', () => {
     assert.equal(fetchCalled, false);
     assert.equal(result.success, true);
     assert.ok(result.qrString && result.qrString.length > 20);
+    assert.ok(result.qrString.includes('5303840'), 'QR must encode USD currency 840');
+    assert.ok(result.qrString.includes('NIKA VIP'), 'QR must encode merchant name');
     assert.ok(result.qrImage && result.qrImage.startsWith('data:image/png;base64,'));
     assert.match(result.md5, /^[a-f0-9]{32}$/i);
     assert.equal(savedData.transactionRef, result.md5);
