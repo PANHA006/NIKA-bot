@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import {
   getGatewaySettingsSync,
+  getPaymentMaintenanceSettingsSync,
   getSupportSettingsSync,
   loadSupportSettingsFromDb,
   updateGatewaySettings,
+  updatePaymentMaintenanceSettings,
   updateSupportSettings,
 } from '../../services/supportSettingsService.js';
 import { sendServerError } from '../../utils/httpError.js';
@@ -13,6 +15,7 @@ const router = Router();
 const buildAdminSettingsPayload = (req) => {
   const support = getSupportSettingsSync();
   const gateway = getGatewaySettingsSync();
+  const maintenance = getPaymentMaintenanceSettingsSync();
   return {
     adminUsername: req.admin?.username || process.env.ADMIN_USERNAME || 'admin',
     supportUsername: support.username,
@@ -21,6 +24,7 @@ const buildAdminSettingsPayload = (req) => {
     gatewayAccountId: gateway.accountId,
     gatewayMerchantName: gateway.merchantName,
     gatewayStoreLabel: gateway.storeLabel,
+    paymentMaintenanceEnabled: maintenance.enabled,
   };
 };
 
@@ -46,6 +50,7 @@ router.put('/admin', async (req, res) => {
       gatewayAccountId,
       gatewayMerchantName,
       gatewayStoreLabel,
+      paymentMaintenanceEnabled,
     } = req.body || {};
 
     if (supportUsername !== undefined || serviceHours !== undefined) {
@@ -66,6 +71,11 @@ router.put('/admin', async (req, res) => {
         gatewayMerchantName:
           gatewayMerchantName !== undefined ? gatewayMerchantName : currentGateway.merchantName,
         gatewayStoreLabel: gatewayStoreLabel !== undefined ? gatewayStoreLabel : currentGateway.storeLabel,
+      });
+    }
+    if (paymentMaintenanceEnabled !== undefined) {
+      await updatePaymentMaintenanceSettings({
+        paymentMaintenanceEnabled: Boolean(paymentMaintenanceEnabled),
       });
     }
 

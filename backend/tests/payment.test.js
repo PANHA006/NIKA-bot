@@ -295,4 +295,55 @@ describe('Payment / KHQR Invoice & Repeat Purchase feature', () => {
     assert.match(msg, /\$4\.00 USD/);
     assert.match(msg, /\$15\.00 USD/);
   });
+
+  it('pauses plan selection and verify when PAYMENT_MAINTENANCE_ENABLED=true and shows Contact Admin button', async () => {
+    const prev = process.env.PAYMENT_MAINTENANCE_ENABLED;
+    process.env.PAYMENT_MAINTENANCE_ENABLED = 'true';
+
+    try {
+      let invoiceCalled = false;
+      const selectReplies = [];
+      const selectHandler = createSelectPlanHandler({
+        createInvoice: async () => {
+          invoiceCalled = true;
+          return { success: true };
+        },
+      });
+
+      await selectHandler({
+        from: { id: 101 },
+        callbackQuery: { data: 'pay_plan:MONTHLY:1' },
+        answerCbQuery: async () => {},
+        reply: async (text, extra) => selectReplies.push({ text, extra }),
+      });
+
+      assert.equal(invoiceCalled, false);
+      assert.equal(selectReplies.length, 1);
+      assert.match(selectReplies[0].text, /កំពុងមានបញ្ហាបណ្ដោះអាសន្ន/);
+      assert.equal(selectReplies[0].extra.reply_markup.inline_keyboard[0][0].callback_data, 'btn_pay_admin');
+
+      let checkCalled = false;
+      const verifyReplies = [];
+      const verifyHandler = createVerifyPaymentHandler({
+        checkStatus: async () => {
+          checkCalled = true;
+          return { paid: false };
+        },
+      });
+
+      await verifyHandler({
+        callbackQuery: { data: 'verify_pay:INV-MAINT-1' },
+        answerCbQuery: async () => {},
+        reply: async (text, extra) => verifyReplies.push({ text, extra }),
+      });
+
+      assert.equal(checkCalled, false);
+      assert.equal(verifyReplies.length, 1);
+      assert.match(verifyReplies[0].text, /ទាក់ទង Admin/);
+      assert.equal(verifyReplies[0].extra.reply_markup.inline_keyboard[0][0].callback_data, 'btn_pay_admin');
+    } finally {
+      if (prev === undefined) delete process.env.PAYMENT_MAINTENANCE_ENABLED;
+      else process.env.PAYMENT_MAINTENANCE_ENABLED = prev;
+    }
+  });
 });

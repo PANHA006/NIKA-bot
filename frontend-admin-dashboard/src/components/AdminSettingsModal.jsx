@@ -23,6 +23,7 @@ export default function AdminSettingsModal({
   const [gatewayAccountId, setGatewayAccountId] = useState('');
   const [gatewayMerchantName, setGatewayMerchantName] = useState('');
   const [gatewayStoreLabel, setGatewayStoreLabel] = useState('');
+  const [paymentMaintenanceEnabled, setPaymentMaintenanceEnabled] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -42,6 +43,7 @@ export default function AdminSettingsModal({
           setGatewayAccountId(data.data?.gatewayAccountId || '');
           setGatewayMerchantName(data.data?.gatewayMerchantName || '');
           setGatewayStoreLabel(data.data?.gatewayStoreLabel || '');
+          setPaymentMaintenanceEnabled(Boolean(data.data?.paymentMaintenanceEnabled));
         } else {
           setNotice({ type: 'error', text: formatApiError(res, data) });
         }
@@ -77,6 +79,7 @@ export default function AdminSettingsModal({
             gatewayAccountId: gatewayAccountId.trim(),
             gatewayMerchantName: gatewayMerchantName.trim(),
             gatewayStoreLabel: gatewayStoreLabel.trim(),
+            paymentMaintenanceEnabled,
           }),
         },
         { onUnauthorized }
@@ -260,6 +263,61 @@ export default function AdminSettingsModal({
                 />
               </div>
             </div>
+          </div>
+
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: '8px',
+              border: `1px solid ${paymentMaintenanceEnabled ? '#fcd34d' : 'var(--border-divider)'}`,
+              backgroundColor: paymentMaintenanceEnabled ? '#fffbeb' : '#f8fafc',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                🔧 ផ្អាកការបង់ប្រាក់ស្វ័យប្រវត្តិ (Maintenance Mode)
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                {paymentMaintenanceEnabled
+                  ? 'កំពុងផ្អាក៖ User នឹងឃើញសារជូនដំណឹង និងប៊ូតុង 📞 ទាក់ទង Admin'
+                  : 'ដំណើរការធម្មតា៖ User អាចបង្កើត KHQR និងផ្ទៀងផ្ទាត់ស្វ័យប្រវត្តិ'}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={paymentMaintenanceEnabled}
+              disabled={loading || saving}
+              onClick={() => setPaymentMaintenanceEnabled((prev) => !prev)}
+              style={{
+                width: '48px',
+                height: '26px',
+                borderRadius: '999px',
+                border: 'none',
+                padding: '3px',
+                cursor: loading || saving ? 'not-allowed' : 'pointer',
+                backgroundColor: paymentMaintenanceEnabled ? '#f59e0b' : '#cbd5e1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: paymentMaintenanceEnabled ? 'flex-end' : 'flex-start',
+                transition: 'background-color 0.2s ease',
+                flexShrink: 0,
+              }}
+            >
+              <span
+                style={{
+                  width: '20px',
+                  height: '20px',
+                  borderRadius: '50%',
+                  backgroundColor: '#fff',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
+                }}
+              />
+            </button>
           </div>
 
           <div

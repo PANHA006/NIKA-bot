@@ -19,7 +19,10 @@ import {
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
 import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
 import { getEffectivePricingForUser } from '../../services/promotionService.js';
-import { getGatewaySettingsSync } from '../../services/supportSettingsService.js';
+import {
+  getGatewaySettingsSync,
+  getPaymentMaintenanceSettingsSync,
+} from '../../services/supportSettingsService.js';
 import { formatUsdFull, formatUsdShort } from '../../config/pricing.js';
 import { logger } from '../../utils/logger.js';
 
@@ -211,6 +214,19 @@ export const buildInvoiceCaption = ({ planTitle, amount, orderId, subStatus, pla
   );
 };
 
+export const isPaymentMaintenanceEnabled = () =>
+  getPaymentMaintenanceSettingsSync().enabled;
+
+export const buildPaymentMaintenanceReply = () => ({
+  text:
+    `⚠️ ប្រព័ន្ធបង់ប្រាក់ស្វ័យប្រវត្តិ (KHQR) កំពុងមានបញ្ហាបណ្ដោះអាសន្ន\n\n` +
+    `បច្ចុប្បន្នប្រព័ន្ធផ្ទៀងផ្ទាត់ធនាគារ (Bakong) កំពុងមានបញ្ហាបច្ចេកទេស និងកំពុងរង់ចាំការ Update ឡើងវិញ។\n\n` +
+    `👉 ប្រសិនបើអ្នកចង់ទិញ VIP ឥឡូវនេះ សូមចុចប៊ូតុង 📞 ទាក់ទង Admin ខាងក្រោម ដើម្បីឱ្យ Admin បើកសិទ្ធិ VIP ជូនអ្នកដោយផ្ទាល់!`,
+  extra: {
+    ...Markup.inlineKeyboard([[Markup.button.callback('📞 ទាក់ទង Admin', 'btn_pay_admin')]]),
+  },
+});
+
 /**
  * Handle ការជ្រើសរើសកញ្ចប់ និងបង្កើត KHQR Card ស្អាតកម្រិតស្តង់ដារជាតិ
  * ប្រើ In-Flight Lock តាម user ដើម្បីការពារ double-click និងដំណើរការ parallel ដើម្បីបង្កើនល្បឿន
@@ -227,6 +243,13 @@ export const createSelectPlanHandler = ({
   const inFlightUsers = new Set();
 
   return async (ctx) => {
+    if (isPaymentMaintenanceEnabled()) {
+      await ctx.answerCbQuery('⚠️ ប្រព័ន្ធបង់ប្រាក់ស្វ័យប្រវត្តិកំពុងផ្អាកបណ្ដោះអាសន្ន').catch(() => {});
+      const maintenance = buildPaymentMaintenanceReply();
+      await ctx.reply(maintenance.text, maintenance.extra);
+      return;
+    }
+
     const userKey = ctx.from?.id ? String(ctx.from.id) : null;
 
     if (userKey && inFlightUsers.has(userKey)) {
@@ -389,6 +412,13 @@ export const createVerifyPaymentHandler = ({
 
     if (!orderId) {
       await ctx.answerCbQuery('❌ មិនស្គាល់លេខវិក្កយបត្រឡើយ');
+      return;
+    }
+
+    if (isPaymentMaintenanceEnabled()) {
+      await ctx.answerCbQuery('⚠️ ប្រព័ន្ធផ្ទៀងផ្ទាត់កំពុងផ្អាកបណ្ដោះអាសន្ន').catch(() => {});
+      const maintenance = buildPaymentMaintenanceReply();
+      await ctx.reply(maintenance.text, maintenance.extra);
       return;
     }
 

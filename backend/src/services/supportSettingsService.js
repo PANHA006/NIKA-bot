@@ -12,6 +12,7 @@ export const SUPPORT_HOURS_KEY = 'SUPPORT_SERVICE_HOURS';
 export const GATEWAY_ACCOUNT_ID_KEY = 'GATEWAY_ACCOUNT_ID';
 export const GATEWAY_MERCHANT_NAME_KEY = 'GATEWAY_MERCHANT_NAME';
 export const GATEWAY_STORE_LABEL_KEY = 'GATEWAY_STORE_LABEL';
+export const PAYMENT_MAINTENANCE_KEY = 'PAYMENT_MAINTENANCE_ENABLED';
 
 const TELEGRAM_USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
 
@@ -21,6 +22,7 @@ const cachedSettings = {
   gatewayAccountId: null,
   gatewayMerchantName: null,
   gatewayStoreLabel: null,
+  paymentMaintenanceEnabled: null,
 };
 
 export const normalizeTelegramUsername = (raw) =>
@@ -58,12 +60,21 @@ export const getGatewaySettingsSync = () => ({
     DEFAULT_GATEWAY_STORE_LABEL,
 });
 
+export const getPaymentMaintenanceSettingsSync = () => {
+  const enabled =
+    cachedSettings.paymentMaintenanceEnabled !== null
+      ? Boolean(cachedSettings.paymentMaintenanceEnabled)
+      : String(process.env.PAYMENT_MAINTENANCE_ENABLED || '').trim().toLowerCase() === 'true';
+  return { enabled };
+};
+
 export const resetSupportSettingsCache = () => {
   cachedSettings.supportUsername = null;
   cachedSettings.serviceHours = null;
   cachedSettings.gatewayAccountId = null;
   cachedSettings.gatewayMerchantName = null;
   cachedSettings.gatewayStoreLabel = null;
+  cachedSettings.paymentMaintenanceEnabled = null;
 };
 
 export const loadSupportSettingsFromDb = async (db = prisma) => {
@@ -78,6 +89,7 @@ export const loadSupportSettingsFromDb = async (db = prisma) => {
             GATEWAY_ACCOUNT_ID_KEY,
             GATEWAY_MERCHANT_NAME_KEY,
             GATEWAY_STORE_LABEL_KEY,
+            PAYMENT_MAINTENANCE_KEY,
           ],
         },
       },
@@ -97,6 +109,9 @@ export const loadSupportSettingsFromDb = async (db = prisma) => {
       }
       if (row.key === GATEWAY_STORE_LABEL_KEY && row.value) {
         cachedSettings.gatewayStoreLabel = String(row.value).trim();
+      }
+      if (row.key === PAYMENT_MAINTENANCE_KEY && row.value !== undefined) {
+        cachedSettings.paymentMaintenanceEnabled = String(row.value).trim().toLowerCase() === 'true';
       }
     }
   } catch (error) {
@@ -184,4 +199,19 @@ export const updateGatewaySettings = async (
   cachedSettings.gatewayStoreLabel = cleanStoreLabel;
 
   return getGatewaySettingsSync();
+};
+
+export const updatePaymentMaintenanceSettings = async (
+  { paymentMaintenanceEnabled },
+  db = prisma
+) => {
+  const enabled = Boolean(paymentMaintenanceEnabled);
+  await db.appSetting.upsert({
+    where: { key: PAYMENT_MAINTENANCE_KEY },
+    update: { value: enabled ? 'true' : 'false' },
+    create: { key: PAYMENT_MAINTENANCE_KEY, value: enabled ? 'true' : 'false' },
+  });
+
+  cachedSettings.paymentMaintenanceEnabled = enabled;
+  return getPaymentMaintenanceSettingsSync();
 };
