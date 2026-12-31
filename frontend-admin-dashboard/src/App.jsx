@@ -38,6 +38,8 @@ export default function App() {
   const [usersFilter, setUsersFilter] = useState('ALL');
   const [usersPage, setUsersPage] = useState(1);
   const [userModal, setUserModal] = useState({ open: false, mode: 'add', user: null });
+  const [invitingUserId, setInvitingUserId] = useState(null);
+  const [inviteNotice, setInviteNotice] = useState(null);
 
   const [thumbnails, setThumbnails] = useState([]);
   const [thumbsSummary, setThumbsSummary] = useState({ totalVideos: 0, videosToday: 0 });
@@ -86,6 +88,40 @@ export default function App() {
 
   const handleOpenAddUser = () => setUserModal({ open: true, mode: 'add', user: null });
   const handleOpenEditUser = (user) => setUserModal({ open: true, mode: 'edit', user });
+
+  const handleInviteUser = async (user) => {
+    if (!user || invitingUserId === user.id) return;
+    setInvitingUserId(user.id);
+    setInviteNotice(null);
+    try {
+      const res = await apiFetch(
+        `/api/users/${user.id}/invite`,
+        { method: 'POST' },
+        { onUnauthorized: handleUnauthorized }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        setInviteNotice({
+          type: 'error',
+          text: data?.error || 'មិនអាចបង្កើត Invite Link បានទេ',
+        });
+        return;
+      }
+      const { inviteLink, shareMessage, dmSent } = data.data || {};
+      setInviteNotice({
+        type: 'success',
+        text: dmSent
+          ? `បានបង្កើត និងផ្ញើ One-time Invite Link (ប្រើបានតែ ១ ដង) ទៅ Telegram របស់ ${user.name} រួចរាល់!`
+          : `បានបង្កើត One-time Invite Link សម្រាប់ ${user.name} ហើយ (Bot ផ្ញើ DM មិនបាន — សូម Copy ផ្ញើផ្ទាល់)`,
+        inviteLink,
+        shareMessage,
+      });
+    } catch {
+      setInviteNotice({ type: 'error', text: 'មានបញ្ហាក្នុងការភ្ជាប់ API' });
+    } finally {
+      setInvitingUserId(null);
+    }
+  };
 
   const handleCheckChannel = async (ch) => {
     try {
@@ -474,6 +510,10 @@ export default function App() {
               onAddUser={handleOpenAddUser}
               onEditUser={handleOpenEditUser}
               onDeleteUser={handleDeleteUser}
+              onInviteUser={handleInviteUser}
+              invitingUserId={invitingUserId}
+              inviteNotice={inviteNotice}
+              onDismissInviteNotice={() => setInviteNotice(null)}
               initialLoading={initialLoading}
             />
           )}

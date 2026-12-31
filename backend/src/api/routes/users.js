@@ -1,11 +1,32 @@
 import { Router } from 'express';
+import { Markup } from 'telegraf';
 import { prisma } from '../../database/prisma.js';
 import { buildPaginationMeta, parsePaginationParams } from '../../utils/pagination.js';
 import { sendServerError } from '../../utils/httpError.js';
 import { clearBannedUserCache } from '../../middlewares/bannedUser.js';
-import { ensureNonVipRemovedFromVipChats } from '../../services/paymentService.js';
+import {
+  checkUserActiveSubscription,
+  ensureNonVipRemovedFromVipChats,
+  getActiveVipChatIds,
+} from '../../services/paymentService.js';
+import { createOneTimeInviteLink } from '../../services/channelRecovery.js';
+import { bot } from '../../config/bot.js';
 
-const router = Router();
+export const buildAdminInvitePlainText = (inviteLink) =>
+  `🎉 សូមអបអរសាទរ! គណនី VIP របស់អ្នកត្រូវបានបើកសិទ្ធិរួចរាល់ហើយ។\n\n` +
+  `🔗 តំណភ្ជាប់ចូល VIP Channel (ប្រើបានតែ ១ ដងគត់):\n` +
+  `${inviteLink}\n\n` +
+  `⚠️ សូមប្រយ័ត្ន៖\n` +
+  `• តំណភ្ជាប់នេះប្រើបានតែ ១ ដង / ១ គណនីប៉ុណ្ណោះ។\n` +
+  `• មានសុពលភាព ២៤ ម៉ោង — សូមកុំចែករំលែក (Share) ទៅអ្នកដទៃ!`;
+
+export const createUsersRouter = ({
+  checkSubscription = checkUserActiveSubscription,
+  getVipChatIds = getActiveVipChatIds,
+  generateInvite = createOneTimeInviteLink,
+  telegram = bot.telegram,
+} = {}) => {
+  const router = Router();
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const PLAN_PRIORITY = { LIFETIME: 3, MONTHLY: 2, TRIAL: 1 };
 
@@ -271,4 +292,90 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-export default router;
+// POST /api/users/:id/invite - បង្កើត One-Time VIP Invite Link (ប្រើបានតែ ១ ដង) និងផ្ញើទៅ User
+router.post('/:id/invite', async (req, res) => {
+  try {
+    const userId = Number(req.params.id);
+    if (!Number.isFinite(userId)) {
+      return res.status(400).json({ success: false, error: 'Invalid user ID' });
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'រកមិនឃើញ User នេះទេ' });
+    }
+
+    if (existing.isBanned) {
+      return res.status(400).json({
+        success: false,
+        error: 'មិនអាចបង្កើត Invite Link សម្រាប់ User ដែលត្រូវបាន Ban ទេ',
+      });
+    }
+
+    const subStatus = await checkSubscription(existing.telegramId);
+    if (!subStatus?.hasAccess) {
+      return res.status(400).json({
+        success: false,
+        error: 'សូមបើកកញ្ចប់ VIP ឱ្យ User នេះជាមុនសិន (ដើម្បីកុំឱ្យប្រព័ន្ធដកចេញវិញ)',
+      });
+    }
+
+    const numericUserId = Number(existing.telegramId);
+    if (Number.isFinite(numericUserId) && typeof telegram?.unbanChatMember === 'function') {
+      const vipChatIds = await getVipChatIds().catch(() => []);
+      await Promise.allSettled(
+        Array.from(vipChatIds).map((chatId) =>
+          telegram.unbanChatMember(chatId, numericUserId, { only_if_banned: true })
+        )
+      );
+    }
+
+    const inviteRes = await generateInvite({
+      telegramId: existing.telegramId,
+      name: `AdminInvite-${existing.id}`,
+      expireHours: 24,
+    });
+
+    if (!inviteRes?.success || !inviteRes?.inviteLink) {
+      return res.status(502).json({
+        success: false,
+        error: inviteRes?.error || 'មិនអាចបង្កើត One-Time Invite Link បានទេ',
+      });
+    }
+
+    const inviteLink = inviteRes.inviteLink;
+    const shareMessage = buildAdminInvitePlainText(inviteLink);
+    let dmSent = false;
+
+    if (typeof telegram?.sendMessage === 'function') {
+      try {
+        await telegram.sendMessage(existing.telegramId, shareMessage, {
+          ...Markup.inlineKeyboard([
+            [Markup.button.url('💎 ចូល VIP Channel ឥឡូវនេះ', inviteLink)],
+          ]),
+        });
+        dmSent = true;
+      } catch {
+        dmSent = false;
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        inviteLink,
+        shareMessage,
+        dmSent,
+        memberLimit: 1,
+        expireHours: 24,
+      },
+    });
+  } catch (error) {
+    return sendServerError(req, res, error);
+  }
+});
+
+  return router;
+};
+
+export default createUsersRouter();

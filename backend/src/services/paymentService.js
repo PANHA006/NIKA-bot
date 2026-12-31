@@ -13,6 +13,7 @@ import { calculateSubscriptionOutcome } from '../domain/payment/subscriptionPoli
 import { BASE_PRICES, formatUsdShort } from '../config/pricing.js';
 import { getGatewaySettingsSync } from './supportSettingsService.js';
 import { bakongTokenPool, maskBakongToken } from './bakongTokenPool.js';
+import { checkAbaTransaction, generateAbaKhqr, toPaywayTranId } from './abaPaywayService.js';
 
 const GATEWAY_BASE_URL = process.env.PAYMENT_GATEWAY_URL || 'https://lorndavid.online';
 const DEFAULT_BAKONG_API_URL = 'https://api-bakong.nbc.gov.kh';
@@ -24,6 +25,7 @@ const DEFAULT_BAKONG_API_URL = 'https://api-bakong.nbc.gov.kh';
  */
 export const resolvePaymentProvider = () => {
   const raw = String(process.env.PAYMENT_PROVIDER || '').trim().toLowerCase();
+  if (raw === 'aba_payway' || raw === 'aba') return 'aba_payway';
   if (raw === 'bakong_direct' || raw === 'bakong') return 'bakong_direct';
   if (raw === 'gateway') return 'gateway';
   return bakongTokenPool.hasAnyConfiguredToken() ? 'bakong_direct' : 'gateway';
@@ -195,7 +197,28 @@ export const createPaymentInvoice = async ({ userId, planType, amount, promotion
     const gateway = getGatewaySettingsSync();
     const provider = resolvePaymentProvider();
 
-    if (provider === 'bakong_direct') {
+    if (provider === 'aba_payway') {
+      try {
+        const tranId = toPaywayTranId(orderId);
+        const configuredMin = Number(process.env.PAYMENT_PENDING_TIMEOUT_MINUTES);
+        const timeoutMin = Number.isFinite(configuredMin) && configuredMin > 0 ? configuredMin : 15;
+        logger.info({ orderId, tranId, amount }, 'Creating KHQR via ABA PayWay');
+        const abaRes = await generateAbaKhqr({
+          tranId,
+          amount,
+          currency: 'USD',
+          lifetimeMin: timeoutMin,
+        });
+        if (abaRes.success) {
+          qrString = abaRes.qrString;
+          qrImage = abaRes.qrImage;
+          md5 = tranId;
+          logger.info({ orderId, tranId }, 'ABA PayWay KHQR created');
+        }
+      } catch (abaErr) {
+        logger.warn({ error: abaErr.message, orderId }, 'Error generating ABA PayWay KHQR:');
+      }
+    } else if (provider === 'bakong_direct') {
       try {
         logger.info({ orderId, amount, accountId: gateway.accountId }, 'Generating KHQR locally via bakong-khqr');
         const merchantCity = String(process.env.GATEWAY_MERCHANT_CITY || 'Phnom Penh').trim() || 'Phnom Penh';
@@ -379,7 +402,37 @@ export const checkGatewayPaymentStatus = async (orderId) => {
     const provider = resolvePaymentProvider();
 
     if (md5 && !md5.startsWith('TXN-')) {
-      if (provider === 'bakong_direct') {
+      if (provider === 'aba_payway') {
+        try {
+          const abaCheck = await checkAbaTransaction({ tranId: md5 });
+          if (abaCheck.serviceUnavailable) {
+            serviceUnavailable = true;
+          } else if (abaCheck.paid) {
+            const paidAmount = abaCheck.amount !== null ? Number(abaCheck.amount) : null;
+            const expectedAmount = Number(payment.amount);
+            const paidCurrency = String(abaCheck.currency || payment.currency || 'USD').toUpperCase();
+            const expectedCurrency = String(payment.currency || 'USD').toUpperCase();
+
+            if (
+              paidAmount !== null &&
+              (!Number.isFinite(paidAmount) ||
+                Math.abs(paidAmount - expectedAmount) > 0.009 ||
+                paidCurrency !== expectedCurrency)
+            ) {
+              logger.warn(
+                { orderId, md5, paidAmount, expectedAmount, paidCurrency, expectedCurrency },
+                'ABA PayWay amount/currency mismatch — ignoring payment'
+              );
+            } else {
+              isPaid = true;
+              logger.info({ orderId, tranId: md5, apv: abaCheck.apv }, 'Payment verified via ABA PayWay');
+            }
+          }
+        } catch (err) {
+          serviceUnavailable = true;
+          logger.warn({ error: err.message, orderId }, 'Could not check ABA PayWay transaction:');
+        }
+      } else if (provider === 'bakong_direct') {
         const bakongBaseUrl = String(process.env.BAKONG_API_URL || DEFAULT_BAKONG_API_URL).replace(/\/+$/, '');
         if (!bakongTokenPool.hasAnyConfiguredToken()) {
           logger.warn({ orderId }, 'BAKONG_API_TOKEN(S) not configured — cannot verify transaction via Bakong Open API');

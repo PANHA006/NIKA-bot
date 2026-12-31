@@ -126,6 +126,63 @@ router.post('/webhook', async (req, res) => {
 });
 
 /**
+ * Pushback Webhook ពី ABA PayWay
+ * POST /api/payment/aba-webhook
+ * ផ្ទៀងផ្ទាត់ Double-Verification ជាមួយ check-transaction-2 មុននឹង Activate VIP
+ */
+router.post('/aba-webhook', async (req, res) => {
+  try {
+    const payload = req.body || {};
+    const tranId = String(payload.tran_id || payload.tranId || payload.merchant_ref_no || '').trim();
+    const status = String(payload.status ?? '').trim();
+
+    if (!tranId) {
+      return res.status(400).json({ success: false, error: 'Missing tran_id' });
+    }
+
+    const payment = await prisma.payment.findFirst({
+      where: {
+        OR: [{ orderId: tranId }, { transactionRef: tranId }],
+      },
+    });
+    if (!payment) {
+      return res.status(404).json({ success: false, error: 'Unknown tran_id' });
+    }
+
+    if (status === '00' || status === '0') {
+      // Server-to-Server double-verification ជាមួយ ABA PayWay API (ការពារ Spoofing)
+      const verified = await checkGatewayPaymentStatus(payment.orderId);
+      if (!verified?.paid) {
+        logger.warn({ orderId: payment.orderId, tranId, status }, 'ABA webhook rejected: check-transaction-2 not paid');
+        return res.status(400).json({ success: false, error: 'Transaction not verified as paid' });
+      }
+
+      const activateResult = await activateSubscription(
+        payment.orderId,
+        payload.apv ? String(payload.apv) : payment.transactionRef
+      );
+      if (activateResult.success) {
+        if (!activateResult.alreadyProcessed) {
+          await fulfillActivatedPayment({
+            userId: payment.userId,
+            payment: activateResult.payment,
+            subscription: activateResult.subscription,
+            orderId: payment.orderId,
+          });
+        }
+        return res.json({ success: true, message: 'ABA PayWay webhook verified & fulfilled' });
+      }
+      return res.status(500).json({ success: false, error: activateResult.error || 'Activation failed' });
+    }
+
+    return res.json({ success: true, message: `ABA webhook ignored with status: ${status}` });
+  } catch (error) {
+    logger.error({ err: error }, 'Error handling ABA PayWay webhook:');
+    return sendServerError(req, res, error);
+  }
+});
+
+/**
  * API សម្រាប់ពិនិត្យមើលស្ថានភាពការបង់ប្រាក់ (Check Status)
  * POST /api/payment/check
  */

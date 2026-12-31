@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import PaginationBar from './PaginationBar.jsx';
 import { getUserActivityStatus } from '../utils/dashboardHelpers.js';
 
@@ -13,9 +14,24 @@ export default function UsersTable({
   onAddUser,
   onEditUser,
   onDeleteUser,
+  onInviteUser,
+  invitingUserId = null,
+  inviteNotice = null,
+  onDismissInviteNotice,
   showSummary = false,
   initialLoading,
 }) {
+  const [copiedType, setCopiedType] = useState('');
+
+  const handleCopy = async (text, type) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedType(type);
+      setTimeout(() => setCopiedType(''), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {showSummary && stats && (
@@ -57,6 +73,69 @@ export default function UsersTable({
             </div>
           </div>
         </section>
+      )}
+
+      {inviteNotice && (
+        <div
+          className="mat-card"
+          style={{
+            padding: '14px 16px',
+            borderLeft: `4px solid ${inviteNotice.type === 'error' ? '#dc2626' : '#16a34a'}`,
+            backgroundColor: inviteNotice.type === 'error' ? '#fef2f2' : '#f0fdf4',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <strong style={{ color: inviteNotice.type === 'error' ? '#991b1b' : '#166534', fontSize: '14px' }}>
+              {inviteNotice.text}
+            </strong>
+            {onDismissInviteNotice && (
+              <button
+                type="button"
+                className="mat-btn"
+                onClick={onDismissInviteNotice}
+                style={{ padding: '4px 8px', fontSize: '12px' }}
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          {inviteNotice.inviteLink && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <code
+                style={{
+                  backgroundColor: '#fff',
+                  padding: '6px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #d1d5db',
+                  fontSize: '13px',
+                }}
+              >
+                {inviteNotice.inviteLink}
+              </code>
+              <button
+                type="button"
+                className="mat-btn mat-btn-primary"
+                onClick={() => handleCopy(inviteNotice.inviteLink, 'link')}
+                style={{ padding: '6px 10px', fontSize: '12px' }}
+              >
+                {copiedType === 'link' ? '✅ បាន Copy Link' : '📋 Copy Link'}
+              </button>
+              {inviteNotice.shareMessage && (
+                <button
+                  type="button"
+                  className="mat-btn"
+                  onClick={() => handleCopy(inviteNotice.shareMessage, 'msg')}
+                  style={{ padding: '6px 10px', fontSize: '12px', border: '1px solid #d1d5db', backgroundColor: '#fff' }}
+                >
+                  {copiedType === 'msg' ? '✅ បាន Copy សារ' : '📋 Copy ទាំងសារ'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       <section className="mat-table-container">
@@ -180,9 +259,22 @@ export default function UsersTable({
                         <span className={`mat-chip ${activity.chipClass}`}>{activity.label}</span>
                       )}
                     </td>
-                    {(onEditUser || onDeleteUser) && (
+                    {(onEditUser || onDeleteUser || onInviteUser) && (
                       <td>
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          {onInviteUser && (
+                            <button
+                              type="button"
+                              className="mat-btn"
+                              title="បង្កើត One-Time Invite Link (ប្រើបានតែ ១ ដង)"
+                              aria-label={`Invite ${u.name}`}
+                              disabled={invitingUserId === u.id}
+                              onClick={() => onInviteUser(u)}
+                              style={{ padding: '6px 10px', fontSize: '14px', border: '1px solid var(--border-divider)', backgroundColor: '#eff6ff' }}
+                            >
+                              {invitingUserId === u.id ? '⏳' : '🔗'}
+                            </button>
+                          )}
                           {onEditUser && (
                             <button
                               type="button"
