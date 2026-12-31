@@ -350,6 +350,7 @@ router.post('/:id/invite', async (req, res) => {
     if (typeof telegram?.sendMessage === 'function') {
       try {
         await telegram.sendMessage(existing.telegramId, shareMessage, {
+          link_preview_options: { is_disabled: true },
           ...Markup.inlineKeyboard([
             [Markup.button.url('💎 ចូល VIP Channel ឥឡូវនេះ', inviteLink)],
           ]),

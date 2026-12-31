@@ -246,3 +246,18 @@ model AppSetting {
 
   @@map("app_settings")
 }
+
+model VipInviteLink {
+  id         Int       @id @default(autoincrement())
+  inviteLink String    @unique @map("invite_link")
+  channelId  String    @map("channel_id")
+  telegramId String    @map("telegram_id")
+  used       Boolean   @default(false) @map("used")
+  usedAt     DateTime? @map("used_at")
+  expiresAt  DateTime  @map("expires_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([telegramId, channelId, used, expiresAt])
+  @@index([expiresAt])
+  @@map("vip_invite_links")
+}

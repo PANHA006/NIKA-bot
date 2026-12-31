@@ -25,6 +25,7 @@ import {
 } from './infrastructure/persistence/prisma/paymentRepository.js';
 import { telegramPaymentNotifier } from './infrastructure/telegram/telegramPaymentNotifier.js';
 import { createVipChatMemberGuard } from './handlers/vipChatGuard.js';
+import { createVipJoinRequestHandler } from './handlers/vipJoinRequest.js';
 import { startExpiryReminderCron } from './services/subscriptionReminderService.js';
 import { loadSupportSettingsFromDb } from './services/supportSettingsService.js';
 import { startJobQueue, registerJobWorkers, stopJobQueue } from './services/jobQueue.js';
@@ -204,6 +205,8 @@ bot.hears(KEYBOARD_BUTTONS.SUPPORT, contactAdminHandler);
 
 // ៥. ចុះឈ្មោះ Message & Membership Handlers ទូទៅ
 bot.on('chat_member', createVipChatMemberGuard());
+// ដោះស្រាយ Join Request Link (creates_join_request: true) និងចាក់សោ Link ក្រោយ Approve
+bot.on('chat_join_request', createVipJoinRequestHandler());
 bot.on('text', textMessageHandler);
 
 // ៦. គ្រប់គ្រង Errors ទូទៅ (Error Handling)

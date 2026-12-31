@@ -135,9 +135,10 @@ export const loadActiveChannelsFromDb = async () => {
 };
 
 /**
- * បង្កើត One-Time Invite Link សម្រាប់ Channel (member_limit: 1)
+ * បង្កើត Join-Request Invite Link សម្រាប់ Channel (creates_join_request: true)
+ * ការពារ "This invite link has expired." ពេល User ចុចចូល ២ ដង ឬមាន User ច្រើនព្រមគ្នា
  * @param {object} params - { channelId, telegramId, name, expireHours }
- * @returns {Promise<{ success: boolean, inviteLink: string, error?: string }>}
+ * @returns {Promise<{ success: boolean, inviteLink: string, reused?: boolean, alreadyMember?: boolean, error?: string }>}
  */
 export const createOneTimeInviteLink = async ({
   channelId = getActiveChannelId(),
@@ -154,19 +155,83 @@ export const createOneTimeInviteLink = async ({
     };
   }
 
-  try {
-    const expireTimestamp = Math.floor(Date.now() / 1000) + expireHours * 3600;
+  const targetChannelId = String(channelId);
+  const targetUserId = telegramId !== undefined && telegramId !== null ? String(telegramId) : '';
+  const numericUserId = Number(telegramId);
 
-    const invite = await bot.telegram.createChatInviteLink(channelId, {
-      name: `${name} (${telegramId})`,
-      member_limit: 1, // ប្រើប្រាស់បានតែមនុស្ស ១ នាក់គត់
-      expire_date: expireTimestamp, // ផុតកំណត់ក្នុង ២៤ ម៉ោង
+  try {
+    let alreadyMember = false;
+    if (Number.isFinite(numericUserId) && typeof bot?.telegram?.getChatMember === 'function') {
+      try {
+        const member = await bot.telegram.getChatMember(targetChannelId, numericUserId);
+        const memberStatus = member?.status;
+        if (memberStatus === 'member' || memberStatus === 'administrator' || memberStatus === 'creator') {
+          alreadyMember = true;
+        } else if (
+          memberStatus === 'kicked' &&
+          typeof bot?.telegram?.unbanChatMember === 'function'
+        ) {
+          await bot.telegram
+            .unbanChatMember(targetChannelId, numericUserId, { only_if_banned: true })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore getChatMember lookup errors and proceed to invite link creation
+      }
+    }
+
+    // ការពារ Double-Click / Reuse: បើ User ទើបសុំ Link មិនទាន់ប្រើក្នុង 60 វិនាទីចុងក្រោយ ប្រើ Link ដដែលវិញ
+    if (targetUserId && typeof prisma.vipInviteLink?.findFirst === 'function') {
+      const recentCutoff = new Date(Date.now() - 60 * 1000);
+      const existing = await prisma.vipInviteLink
+        .findFirst({
+          where: {
+            telegramId: targetUserId,
+            channelId: targetChannelId,
+            used: false,
+            expiresAt: { gt: new Date() },
+            createdAt: { gt: recentCutoff },
+          },
+          orderBy: { createdAt: 'desc' },
+        })
+        .catch(() => null);
+
+      if (existing?.inviteLink) {
+        return {
+          success: true,
+          inviteLink: existing.inviteLink,
+          reused: true,
+          alreadyMember,
+        };
+      }
+    }
+
+    const expireTimestamp = Math.floor(Date.now() / 1000) + expireHours * 3600;
+    const expiresAt = new Date(expireTimestamp * 1000);
+
+    const invite = await bot.telegram.createChatInviteLink(targetChannelId, {
+      name: targetUserId ? `vip_${targetUserId}` : `${name}`,
+      creates_join_request: true,
+      expire_date: expireTimestamp,
     });
 
-    logger.info({ telegramId, inviteLink: invite.invite_link }, 'Created one-time invite link');
-    return { success: true, inviteLink: invite.invite_link };
+    if (targetUserId && invite?.invite_link && typeof prisma.vipInviteLink?.create === 'function') {
+      await prisma.vipInviteLink
+        .create({
+          data: {
+            inviteLink: invite.invite_link,
+            channelId: targetChannelId,
+            telegramId: targetUserId,
+            expiresAt,
+          },
+        })
+        .catch((err) => logger.warn({ error: err.message }, 'Could not persist VipInviteLink:'));
+    }
+
+    logger.info({ telegramId, inviteLink: invite.invite_link }, 'Created join-request invite link');
+    return { success: true, inviteLink: invite.invite_link, alreadyMember };
   } catch (error) {
-    logger.error({ channelId, error: error.message }, 'Failed to create invite link for channel {channelId}:');
+    logger.error({ channelId: targetChannelId, error: error.message }, 'Failed to create invite link for channel {channelId}:');
     return {
       success: false,
       inviteLink: null,
@@ -240,6 +305,7 @@ export const sendInviteLinkToUser = async (
 
     await bot.telegram.sendMessage(telegramId, message, {
       parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
       ...keyboard,
     });
 
