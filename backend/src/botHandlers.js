@@ -63,6 +63,25 @@ export const registerBotHandlers = (targetBot) => {
   registeredBots.add(targetBot);
 
   // ១. Middlewares
+  // ការពារករណី callback_query ផុតកំណត់ (ឧ. Cold Start ឬ Queue ចាស់) កុំឱ្យគាំង Handler
+  targetBot.use(async (ctx, next) => {
+    if (typeof ctx.answerCbQuery === 'function') {
+      const originalAnswerCbQuery = ctx.answerCbQuery.bind(ctx);
+      ctx.answerCbQuery = async (...args) => {
+        try {
+          return await originalAnswerCbQuery(...args);
+        } catch (err) {
+          const msg = String(err?.description || err?.message || '');
+          if (/query is too old|query ID is invalid/i.test(msg)) {
+            return false;
+          }
+          throw err;
+        }
+      };
+    }
+    return next();
+  });
+
   targetBot.use(loggerMiddleware);
   targetBot.use(bannedUserMiddleware);
 
