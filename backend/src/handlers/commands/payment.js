@@ -17,6 +17,7 @@ import {
   sendPaymentReceiptToUser,
 } from '../../services/channelService.js';
 import { generateKhqrCardBuffer } from '../../services/khqrCardGenerator.js';
+import { sendTelegramPhotoBuffer } from '../../utils/telegramPhoto.js';
 import { upsertUserState, clearPendingOrder } from '../../services/userStateService.js';
 import { getEffectivePricingForUser } from '../../services/promotionService.js';
 import {
@@ -238,6 +239,7 @@ export const createSelectPlanHandler = ({
   showPlans = paymentCommandHandler,
   createInvoice = createPaymentInvoice,
   generateCardBuffer = generateKhqrCardBuffer,
+  sendPhoto = sendTelegramPhotoBuffer,
   saveUserState = upsertUserState,
 } = {}) => {
   const inFlightUsers = new Set();
@@ -371,11 +373,25 @@ export const createSelectPlanHandler = ({
           throw new Error('Missing QR image buffer');
         }
 
-        await ctx.replyWithPhoto({ source: cardBuffer, filename: 'khqr.png' }, {
-          caption,
-          parse_mode: 'HTML',
-          ...keyboard,
-        });
+        const botToken = ctx?.telegram?.token;
+        const chatId = ctx?.chat?.id ?? ctx?.from?.id;
+        if (botToken && botToken !== 'DUMMY_TOKEN' && chatId) {
+          await sendPhoto({
+            botToken,
+            chatId,
+            buffer: cardBuffer,
+            filename: 'khqr.png',
+            caption,
+            parseMode: 'HTML',
+            replyMarkup: keyboard.reply_markup,
+          });
+        } else {
+          await ctx.replyWithPhoto({ source: cardBuffer, filename: 'khqr.png' }, {
+            caption,
+            parse_mode: 'HTML',
+            ...keyboard,
+          });
+        }
         logger.info({ ms: Date.now() - t0 }, 'selectPlan: photo sent');
       } catch (err) {
         logger.error({ err }, 'Error replying with QR Card photo:');
