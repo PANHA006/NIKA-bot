@@ -7,6 +7,7 @@ import { Markup } from 'telegraf';
 import { bot } from '../config/bot.js';
 import { prisma } from '../database/prisma.js';
 import { withTelegramRetry } from '../utils/telegramRetry.js';
+import { sendTelegramMediaBuffer } from '../utils/telegramPhoto.js';
 import { logger } from '../utils/logger.js';
 import {
   isContentProtectionEnabled,
@@ -110,22 +111,55 @@ export const postVideoToFreeChannel = async (
   const extraMarkup = replyMarkup && typeof replyMarkup === 'object' ? replyMarkup : {};
 
   try {
+    const useNativeUpload =
+      Buffer.isBuffer(mediaInput?.source) &&
+      Boolean(telegram?.token) &&
+      telegram.token !== 'DUMMY_TOKEN';
+
     if (normalizedSendAs === 'DOCUMENT') {
-      const sent = await telegram.sendDocument(channelId, mediaInput, {
-        caption,
-        parse_mode: 'HTML',
-        protect_content: protectContent,
-        ...extraMarkup,
-      });
+      const sent = useNativeUpload
+        ? await sendTelegramMediaBuffer({
+            method: 'sendDocument',
+            fieldName: 'document',
+            mimeType: 'image/jpeg',
+            botToken: telegram.token,
+            chatId: channelId,
+            buffer: mediaInput.source,
+            filename: mediaInput.filename || 'thumbnail.jpg',
+            caption,
+            parseMode: 'HTML',
+            protectContent,
+            replyMarkup: extraMarkup.reply_markup,
+          })
+        : await telegram.sendDocument(channelId, mediaInput, {
+            caption,
+            parse_mode: 'HTML',
+            protect_content: protectContent,
+            ...extraMarkup,
+          });
       return { success: true, method: 'document', messageId: sent?.message_id ?? null };
     }
 
-    const sent = await telegram.sendPhoto(channelId, mediaInput, {
-      caption,
-      parse_mode: 'HTML',
-      protect_content: protectContent,
-      ...extraMarkup,
-    });
+    const sent = useNativeUpload
+      ? await sendTelegramMediaBuffer({
+          method: 'sendPhoto',
+          fieldName: 'photo',
+          mimeType: 'image/jpeg',
+          botToken: telegram.token,
+          chatId: channelId,
+          buffer: mediaInput.source,
+          filename: mediaInput.filename || 'thumbnail.jpg',
+          caption,
+          parseMode: 'HTML',
+          protectContent,
+          replyMarkup: extraMarkup.reply_markup,
+        })
+      : await telegram.sendPhoto(channelId, mediaInput, {
+          caption,
+          parse_mode: 'HTML',
+          protect_content: protectContent,
+          ...extraMarkup,
+        });
     return { success: true, method: 'photo', messageId: sent?.message_id ?? null };
   } catch (mediaError) {
     logger.warn({ normalizedSendAs, channelId, mediaError_message: mediaError.message }, 'Failed to send {normalizedSendAs} to {channelId}, falling back to text:');
