@@ -1,7 +1,7 @@
 {
   "version": 2,
   "regions": ["sin1"],
-  "buildCommand": "npm --prefix backend install && npx --prefix backend prisma generate --schema=backend/prisma/schema.prisma && npm --prefix frontend-admin-dashboard install && npm --prefix frontend-admin-dashboard run build",
+  "buildCommand": "npm --prefix backend install --include=dev && npx --prefix backend prisma generate --schema=backend/prisma/schema.prisma && npm --prefix frontend-admin-dashboard install --include=dev && npm --prefix frontend-admin-dashboard run build",
   "outputDirectory": "frontend-admin-dashboard/dist",
   "functions": {
     "api/index.js": {
