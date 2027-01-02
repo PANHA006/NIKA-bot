@@ -262,6 +262,7 @@ export const createSelectPlanHandler = ({
     }
 
     try {
+      const t0 = Date.now();
       await ctx.answerCbQuery('🔄 កំពុងបង្កើតវិក្កយបត្រ KHQR Card...');
 
       if (typeof ctx.sendChatAction === 'function') {
@@ -279,6 +280,7 @@ export const createSelectPlanHandler = ({
         checkSubscription(ctx.from?.id),
         getPricing(ctx.from?.id),
       ]);
+      logger.info({ ms: Date.now() - t0, planType }, 'selectPlan: loaded user & pricing');
 
       const activeOffer = planType === 'LIFETIME' ? pricing.lifetime : pricing.monthly;
       const amount = activeOffer.effectivePrice;
@@ -310,6 +312,7 @@ export const createSelectPlanHandler = ({
         amount,
         ...(promotionId ? { promotionId } : {}),
       });
+      logger.info({ ms: Date.now() - t0, success: invoiceResult.success, reused: invoiceResult.reused }, 'selectPlan: invoice ready');
 
       if (!invoiceResult.success) {
         if (invoiceResult.errorCode === 'QR_RATE_LIMITED') {
@@ -362,16 +365,18 @@ export const createSelectPlanHandler = ({
           amount,
           billNumber: invoiceResult.orderId,
         });
+        logger.info({ ms: Date.now() - t0, bytes: cardBuffer?.length }, 'selectPlan: card generated');
 
         if (!cardBuffer) {
           throw new Error('Missing QR image buffer');
         }
 
-        await ctx.replyWithPhoto({ source: cardBuffer }, {
+        await ctx.replyWithPhoto({ source: cardBuffer, filename: 'khqr.png' }, {
           caption,
           parse_mode: 'HTML',
           ...keyboard,
         });
+        logger.info({ ms: Date.now() - t0 }, 'selectPlan: photo sent');
       } catch (err) {
         logger.error({ err }, 'Error replying with QR Card photo:');
         const hasHttpUrl =
