@@ -170,7 +170,8 @@ describe('F1 — Payment webhook security', () => {
     const body = await res.json();
     assert.equal(body.success, true);
     assert.equal(inviteCalls.length, 1);
-    assert.equal(inviteCalls[0].options.member_limit, 1);
+    assert.equal(inviteCalls[0].options.creates_join_request, true);
+    assert.equal(inviteCalls[0].options.member_limit, undefined);
     const userMessages = sentMessages.filter((m) => m.chatId === '7218162967');
     assert.equal(userMessages.length, 1);
     assert.match(userMessages[0].text, /Official Receipt/i);

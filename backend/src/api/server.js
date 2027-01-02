@@ -18,8 +18,37 @@ import { pushLogEntry } from '../services/logBufferService.js';
 import { requireAdminAuth } from '../middlewares/auth.js';
 import { prisma } from '../database/prisma.js';
 import { bot } from '../config/bot.js';
+import { registerBotHandlers } from '../botHandlers.js';
+import { timingSafeEqualStr } from '../services/authService.js';
+import { loadSupportSettingsFromDb } from '../services/supportSettingsService.js';
+import { loadActiveChannelsFromDb } from '../services/channelService.js';
+import {
+  cleanupExpiredPayments,
+  expireFreeTrials,
+  expireSubscriptions,
+  purgeNonVipMembersFromVipChats,
+} from '../services/paymentService.js';
 import { getJobQueueState } from '../services/jobQueue.js';
 import { logger } from '../utils/logger.js';
+
+let coldStartPromise = null;
+
+/**
+ * ធានាថា Serverless Cold-Start (ដូចជា Vercel) ទាញ Settings និង Channels ពី DB ម្ដងក្នុង ១ instance
+ */
+export const ensureColdStartInit = async () => {
+  if (!coldStartPromise) {
+    coldStartPromise = Promise.all([
+      loadSupportSettingsFromDb().catch((err) =>
+        logger.warn({ error: err.message }, 'Cold-start support settings load failed:')
+      ),
+      loadActiveChannelsFromDb().catch((err) =>
+        logger.warn({ error: err.message }, 'Cold-start active channels load failed:')
+      ),
+    ]);
+  }
+  return coldStartPromise;
+};
 
 /**
  * F21 — Strict CORS in production.
@@ -162,6 +191,72 @@ export const createApiApp = ({ rateLimit: rateLimitOption, httpLogging } = {}) =
       res.status(payload.status === 'ok' ? 200 : 503).json(payload);
     } catch (error) {
       res.status(503).json({ status: 'error', error: error.message });
+    }
+  });
+
+  // Telegram Bot Webhook (សម្រាប់ Vercel Serverless / Webhook mode)
+  app.post('/api/telegram/webhook', async (req, res) => {
+    try {
+      const expectedSecret = String(process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+      if (!expectedSecret) {
+        return res.status(503).json({
+          success: false,
+          error: 'TELEGRAM_WEBHOOK_SECRET is not configured',
+        });
+      }
+
+      const providedSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '').trim();
+      if (!timingSafeEqualStr(providedSecret, expectedSecret)) {
+        return res.status(401).json({ success: false, error: 'Invalid Telegram webhook secret' });
+      }
+
+      registerBotHandlers(bot);
+      await ensureColdStartInit();
+      await bot.handleUpdate(req.body || {});
+      return res.json({ ok: true });
+    } catch (error) {
+      logger.error({ err: error }, 'Error handling Telegram webhook update:');
+      return res.status(500).json({ success: false, error: 'Failed to handle Telegram update' });
+    }
+  });
+
+  // Vercel Cron Endpoint (ជំនួស setInterval លើ Serverless)
+  app.get('/api/cron/tick', async (req, res) => {
+    try {
+      const expectedSecret = String(process.env.CRON_SECRET || '').trim();
+      if (!expectedSecret) {
+        return res.status(503).json({
+          success: false,
+          error: 'CRON_SECRET is not configured',
+        });
+      }
+
+      const authHeader = String(req.headers.authorization || '').trim();
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!timingSafeEqualStr(token, expectedSecret)) {
+        return res.status(401).json({ success: false, error: 'Unauthorized cron request' });
+      }
+
+      await ensureColdStartInit();
+      const [payments, trials, subs, purge] = await Promise.allSettled([
+        cleanupExpiredPayments(),
+        expireFreeTrials(),
+        expireSubscriptions(),
+        purgeNonVipMembersFromVipChats(),
+      ]);
+
+      return res.json({
+        ok: true,
+        results: {
+          cleanupExpiredPayments: payments.status === 'fulfilled' ? payments.value : payments.reason?.message,
+          expireFreeTrials: trials.status === 'fulfilled' ? trials.value : trials.reason?.message,
+          expireSubscriptions: subs.status === 'fulfilled' ? subs.value : subs.reason?.message,
+          purgeNonVipMembersFromVipChats: purge.status === 'fulfilled' ? purge.value : purge.reason?.message,
+        },
+      });
+    } catch (error) {
+      logger.error({ err: error }, 'Error running cron tick:');
+      return res.status(500).json({ success: false, error: 'Cron tick failed' });
     }
   });
 
